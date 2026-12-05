@@ -123,12 +123,9 @@ class ReceiverService : Service() {
         else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
         wifiLock = wm.createWifiLock(mode, "awc:receiver").apply { setReferenceCounted(false); acquire() }
 
-        if (!NativeAudio.start()) {
-            st.error = "no se pudo abrir el stream de audio"
-            Log.e(TAG, st.error!!)
-        } else {
-            NativeAudio.setTargetFrames(st.targetFrames)
-        }
+        NativeAudio.setTargetFrames(st.targetFrames)
+        // si falla, la parte nativa sigue reintentando; la pantalla lo muestra con isOpen()
+        if (!NativeAudio.start()) Log.e(TAG, "no se pudo abrir la salida de audio; se reintenta")
         running = true
         st.serviceRunning = true
         spawn("awc-beacon") { beaconLoop() }
@@ -153,6 +150,7 @@ class ReceiverService : Service() {
         ctrlSock?.close()
         threads.forEach { it.join(1500) }
         threads.clear()
+        ReceiverState.saveReplay()
         NativeAudio.stop()
         wifiLock?.let { if (it.isHeld) it.release() }
         wifiLock = null
@@ -201,6 +199,7 @@ class ReceiverService : Service() {
                         "(enviados $sent): ${String(data, Charsets.UTF_8)}")
                 }
                 n++
+                ReceiverState.saveReplay()
                 Thread.sleep(1000)
             }
         } catch (e: InterruptedException) {
@@ -230,7 +229,7 @@ class ReceiverService : Service() {
                     continue
                 }
                 val text = String(buf, 0, pkt.length, Charsets.UTF_8)
-                val reply = ReceiverState.handleControl(text) ?: continue
+                val reply = ReceiverState.handleControl(text, pkt.address.hostAddress ?: "") ?: continue
                 val data = reply.toByteArray(Charsets.UTF_8)
                 try {
                     sock.send(DatagramPacket(data, data.size, pkt.address, pkt.port))
@@ -286,6 +285,11 @@ class ReceiverService : Service() {
 
                 val seq = Crypto.seqOf(buf)
                 val tsUs = Crypto.tsOf(buf)
+                when (st.checkReplay(key, tsUs, seq)) {
+                    ReplayGuard.Verdict.OLD -> { st.bad++; continue }    // audio repetido o reloj atrasado
+                    ReplayGuard.Verdict.DUPLICATE -> continue
+                    ReplayGuard.Verdict.OK -> {}
+                }
                 if (expected >= 0) {
                     val diff = (seq - expected) and 0xffffffffL
                     if (diff >= 0x80000000L) {

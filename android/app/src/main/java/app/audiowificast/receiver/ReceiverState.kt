@@ -1,10 +1,10 @@
 package app.audiowificast.receiver
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.security.SecureRandom
 
 /**
@@ -21,7 +21,6 @@ object ReceiverState {
     const val RATE = 48000
 
     private val rnd = SecureRandom()
-    private val main = Handler(Looper.getMainLooper())
     private lateinit var store: Store
 
     // --- estado del servicio / audio ---
@@ -34,7 +33,6 @@ object ReceiverState {
     @Volatile var gapDevUs = 0.0
     @Volatile var error: String? = null
     @Volatile var targetFrames = 720
-    @Volatile var recNote = ""
     @Volatile var notifyDenied = false
 
     /** Clave K actual (null = sin emparejar). La lee el hilo de audio. */
@@ -44,9 +42,43 @@ object ReceiverState {
     @Volatile var pairGeneration = 0
         private set
 
+    // --- repeticion de audio (ver ReplayGuard) ---
+    private val replayLock = Any() // protege replay, replaySaved y el cambio de clave
+    private val replay = ReplayGuard()
+    private var replaySaved = 0L
+
+    /** Decide si un paquete firmado con `usedKey` se reproduce. Lo llama el hilo de audio. */
+    fun checkReplay(usedKey: ByteArray, tsUs: Long, seq: Long): ReplayGuard.Verdict = synchronized(replayLock) {
+        // si el emparejamiento cambio mientras se verificaba, el paquete se ignora sin tocar el maximo
+        if (usedKey !== key) ReplayGuard.Verdict.DUPLICATE
+        else replay.check(tsUs, seq, SystemClock.elapsedRealtime())
+    }
+
+    /** Hace rato que solo llega audio con hora anterior a la ya aceptada. */
+    val replayBlocked: Boolean get() = synchronized(replayLock) { replay.blocked(SystemClock.elapsedRealtime()) }
+
+    /** Persiste el maximo si cambio (el servicio lo llama cada segundo y al detenerse). */
+    fun saveReplay() = synchronized(replayLock) {
+        if (::store.isInitialized && key != null && replay.maxTs != replaySaved) {
+            replaySaved = replay.maxTs
+            store.replayMax = replaySaved
+        }
+    }
+
+    /** Clave nueva o sin clave: se empieza de cero. Llamar con replayLock tomado. */
+    private fun restartReplay(stored: Long = 0L) {
+        replay.reset(stored)
+        replaySaved = stored
+    }
+
     // --- emparejamiento ---
-    private var fails = 0
-    @Volatile private var lockUntil = 0L
+    private val lock = PairLock(MAX_FAILS, LOCK_MS)
+    @Volatile private var lockUntil = 0L // reloj elapsedRealtime
+    /** Intentos fallidos desde el ultimo reinicio del bloqueo, y de que IPs vinieron (para la pantalla). */
+    @Volatile var failCount = 0L
+        private set
+    @Volatile var failSources = ""
+        private set
 
     @Synchronized
     fun init(ctx: Context) {
@@ -56,8 +88,12 @@ object ReceiverState {
         store.code     // fuerza la creacion del codigo
         val k = Crypto.unhex(store.keyHex)
         key = if (k != null && k.size == 32 && store.pcId.isNotEmpty()) k else null
+        synchronized(replayLock) { restartReplay(if (key != null) store.replayMax else 0L) }
         targetFrames = store.prefill
-        exportRec(ctx.applicationContext) // rescata una grabacion hecha con la version anterior
+        lock.restore(store.lockFails, store.lockRounds, store.lockSources)
+        val left = lock.remainingMs(store.lockEnd, System.currentTimeMillis())
+        lockUntil = if (left > 0) SystemClock.elapsedRealtime() + left else 0
+        publishLock()
     }
 
     val deviceId: String get() = store.deviceId
@@ -68,6 +104,23 @@ object ReceiverState {
     val code: String get() = store.code
     val lockedSecondsLeft: Int
         get() = ((lockUntil - SystemClock.elapsedRealtime() + 999) / 1000).toInt().coerceAtLeast(0)
+
+    private fun publishLock() {
+        failCount = lock.totalFails
+        failSources = lock.sources.joinToString(", ")
+    }
+
+    private fun saveLock() {
+        val left = (lockUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+        store.saveLock(lock.fails, lock.rounds, if (left > 0) System.currentTimeMillis() + left else 0, lock.sources)
+        publishLock()
+    }
+
+    private fun resetLock() {
+        lock.reset()
+        lockUntil = 0
+        saveLock()
+    }
 
     fun setTarget(frames: Int) {
         targetFrames = frames.coerceIn(STEP, 4800)
@@ -85,14 +138,19 @@ object ReceiverState {
         put("paired", pcId)
     }
 
-    /** "Olvidar PC" desde el celular: borra clave y pc_id y genera codigo nuevo. */
+    /**
+     * "Olvidar PC" desde el celular: borra clave y pc_id, genera codigo nuevo y reinicia el bloqueo.
+     * (Tambien lo usa "unpair" de la PC; estando emparejado el bloqueo ya esta en cero.)
+     */
     @Synchronized
     fun forget() {
-        store.clearPairing()
+        synchronized(replayLock) {
+            key = null
+            store.clearPairing()
+            restartReplay()
+        }
         store.newCode()
-        fails = 0
-        lockUntil = 0
-        key = null
+        resetLock()
         pairGeneration++
     }
 
@@ -100,15 +158,16 @@ object ReceiverState {
 
     /**
      * Procesa un datagrama de control y devuelve la respuesta (o null si se ignora).
-     * Corre en el hilo de control del servicio.
+     * `from` es la IP de origen. Corre en el hilo de control del servicio.
      */
     @Synchronized
-    fun handleControl(text: String): String? {
+    fun handleControl(text: String, from: String): String? {
         val j = try { JSONObject(text) } catch (e: Exception) { return null }
         return when (j.optString("t")) {
             "info" -> infoJson().toString()
-            "pair" -> handlePair(j)
+            "pair" -> handlePair(j, from)
             "unpair" -> handleUnpair(j)
+            "alive" -> handleAlive(j)
             else -> null
         }
     }
@@ -137,7 +196,7 @@ object ReceiverState {
     private var lastPairAt = 0L
     private val REPEAT_WINDOW_MS = 10_000L
 
-    private fun handlePair(j: JSONObject): String? {
+    private fun handlePair(j: JSONObject, from: String): String? {
         val now = SystemClock.elapsedRealtime()
         val pc = j.optString("pc")
         val pcName = j.optString("pcname")
@@ -156,26 +215,50 @@ object ReceiverState {
         val k0 = Crypto.k0(store.code)
         val expected = Crypto.pairProof(k0, pc, n1)
         if (!Crypto.constantTimeEquals(expected, proof)) {
-            fails++
-            if (fails >= MAX_FAILS) {
-                fails = 0
+            // el mismo pedido reenviado no cuenta otra vez (repetirlo no prueba otro codigo)
+            if (lock.isResend("$pc|${Crypto.hex(n1)}|${Crypto.hex(proof)}", now)) return err("code")
+            val block = lock.fail(from)
+            if (block > 0) {
                 store.newCode()
-                lockUntil = now + LOCK_MS
+                lockUntil = now + block
             }
+            saveLock()
             return err("code")
         }
         val n2 = ByteArray(16).also { rnd.nextBytes(it) }
         val k = Crypto.sessionKey(k0, n1, n2)
-        store.savePairing(pc, pcName, k)
+        synchronized(replayLock) {
+            store.savePairing(pc, pcName, k)
+            restartReplay()
+            key = k
+        }
         store.newCode() // el codigo se regenera tras emparejar
-        fails = 0
-        lockUntil = 0
-        key = k
+        resetLock()
         pairGeneration++
         val resp = JSONObject().put("t", "paired").put("n2", Crypto.hex(n2))
             .put("proof", Crypto.hex(Crypto.phoneProof(k, n1, n2))).toString()
         lastPairPc = pc; lastPairN1 = n1; lastPairProof = proof; lastPairResp = resp; lastPairAt = now
         return resp
+    }
+
+    /** Desafio de direccion (la PC lo pide antes de mandar audio). Si no corresponde, silencio. */
+    private fun handleAlive(j: JSONObject): String? {
+        val mac = Crypto.aliveReply(
+            key, pcId, j.optString("pc"), j.optString("ip"),
+            Crypto.unhex(j.optString("n")), Crypto.unhex(j.optString("mac")), ::localIpv4
+        ) ?: return null
+        return JSONObject().put("t", "alive").put("mac", Crypto.hex(mac)).toString()
+    }
+
+    /** Direcciones IPv4 propias en la red local (sin loopback ni enlaces punto a punto como una VPN). */
+    private fun localIpv4(): List<String> = try {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<Inet4Address>()
+            .mapNotNull { it.hostAddress }
+    } catch (e: Exception) {
+        emptyList()
     }
 
     private fun handleUnpair(j: JSONObject): String? {
@@ -185,31 +268,5 @@ object ReceiverState {
         if (pc != store.pcId || !Crypto.constantTimeEquals(Crypto.unpairMac(k, pc), mac)) return err("mac")
         forget()
         return JSONObject().put("t", "unpaired").toString()
-    }
-
-    /** Copia la ultima grabacion a la carpeta externa de la app (la lee `adb pull` sin root). */
-    fun exportRec(ctx: Context): String? = try {
-        val dst = ctx.getExternalFilesDir(null)
-        if (dst == null) null else {
-            var any = false
-            for (n in listOf("out.pcm", "cb.csv", "pkt.csv")) {
-                val f = java.io.File(ctx.filesDir, n)
-                if (f.exists()) { f.copyTo(java.io.File(dst, n), overwrite = true); any = true }
-            }
-            if (any) dst.absolutePath else null
-        }
-    } catch (e: Exception) { null }
-
-    /** Graba `secs` s de salida real + registros en filesDir (leer con adb run-as). */
-    fun recordFor(ctx: Context, secs: Int) {
-        if (!serviceRunning) { recNote = "inicie el servicio primero"; return }
-        if (!NativeAudio.startRec()) { recNote = "sin memoria para grabar"; return }
-        val dir = ctx.applicationContext.filesDir.absolutePath
-        recNote = "grabando $secs s..."
-        main.postDelayed({
-            val frames = NativeAudio.stopRec(dir)
-            val ext = exportRec(ctx.applicationContext)
-            recNote = "guardado: $frames cuadros en ${ext ?: dir}"
-        }, secs * 1000L)
     }
 }

@@ -25,3 +25,6 @@ recordings/
 *.wav
 *.pcm
 branding/out/
+
+# el wrapper de Gradle si se versiona
+!android/gradle/wrapper/gradle-wrapper.jar

@@ -49,6 +49,16 @@ pub fn unpair_mac(key: &[u8; 32], pc_id: &str) -> [u8; 32] {
     h(key, &[b"unpair", pc_id.as_bytes()])
 }
 
+/// Firma del desafio de direccion que manda la PC: H(K, "alive-req", pc_id, n, ip).
+pub fn alive_request_mac(key: &[u8; 32], pc_id: &str, n: &[u8; 16], ip: &str) -> [u8; 32] {
+    h(key, &[b"alive-req", pc_id.as_bytes(), n, ip.as_bytes()])
+}
+
+/// Respuesta del celular al desafio de direccion: H(K, "alive", n, ip).
+pub fn alive_mac(key: &[u8; 32], n: &[u8; 16], ip: &str) -> [u8; 32] {
+    h(key, &[b"alive", n, ip.as_bytes()])
+}
+
 /// Firma de 8 bytes de un paquete de audio: HMAC-SHA256(K, encabezado || PCM)[0..8].
 pub fn sign_packet(key: &[u8; 32], header: &[u8], pcm: &[u8]) -> [u8; MAC_LEN] {
     let mut m = HmacSha256::new_from_slice(key).unwrap();
@@ -86,7 +96,8 @@ pub fn to_hex(b: &[u8]) -> String {
 }
 
 pub fn from_hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    // solo digitos hex ASCII: con texto multibyte el corte por bytes de abajo entraria en panico
+    if s.len() % 2 != 0 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     (0..s.len() / 2)
@@ -133,6 +144,29 @@ mod tests {
             to_hex(&unpair_mac(&k, "pc-test")),
             "18cc45c584bff3ae4a1e965a0d20c72b1f40980c1b89057de33c782feaf84c3c"
         );
+    }
+
+    #[test]
+    fn vector_de_verificacion_de_direccion() {
+        let k = derive_key("123456", &n1(), &n2());
+        let n: [u8; 16] = from_hex_fixed("202122232425262728292a2b2c2d2e2f").unwrap();
+        assert_eq!(
+            to_hex(&alive_request_mac(&k, "pc-test", &n, "192.0.2.10")),
+            "1957c6ed5d263fff35bc2448445e4c06fc33c326ff2a8f29d4b56981aea11869"
+        );
+        assert_eq!(
+            to_hex(&alive_mac(&k, &n, "192.0.2.10")),
+            "4bb54dc04e7d4368249ba0318ad2a0988035c1b77c8f4da7a08f9524369f3b3b"
+        );
+    }
+
+    #[test]
+    fn hex_invalido_no_entra_en_panico() {
+        assert_eq!(from_hex("\u{e9}\u{e9}"), None);
+        assert_eq!(from_hex("a\u{e9}b"), None);
+        assert_eq!(from_hex("+f"), None);
+        assert_eq!(from_hex("abc"), None);
+        assert_eq!(from_hex("0aFF"), Some(vec![10, 255]));
     }
 
     #[test]

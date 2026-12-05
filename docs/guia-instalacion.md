@@ -3,14 +3,15 @@
 Manda el audio de una app de la PC a uno o más celulares o tablets Android por WiFi, para que quien está frente a la cámara lo escuche con auriculares sin que lo recoja el micrófono.
 
 ## Qué necesitás
+Todavía **no hay descargas publicadas** (Releases): los dos archivos se generan compilando el código, como explica el [README](../README.md#compilar).
 1. `AudioWiFiCast-Setup-<version>.exe`: instalador para la PC (Windows 11, 64 bits).
-2. El APK del receptor (ver el README para compilarlos): app para cada celular o tablet Android.
+2. El APK del receptor: app para cada celular o tablet Android.
 
 ## 1. Instalar en la PC (2 minutos)
 1. Doble clic en `AudioWiFiCast-Setup-<version>.exe`.
 2. Si Windows muestra «Windows protegió su PC»: **Más información** → **Ejecutar de todos modos**. (Pasa porque el instalador no está firmado digitalmente.)
 3. Aceptá el permiso de administrador. Siguiente → Instalar → Terminar.
-4. Se crean un acceso directo en el escritorio y otro en el menú Inicio. El instalador también crea la regla del Firewall para que los celulares se vean (solo para este programa, en redes privadas).
+4. Se crean un acceso directo en el escritorio y otro en el menú Inicio. El instalador también crea la regla del Firewall para que los celulares se vean (solo para este programa: puerto UDP 5003, desde tu red local, en redes privadas o de dominio).
 
 ## 2. Instalar en cada celular o tablet
 1. Pasá el APK al equipo (cable USB, Drive o WhatsApp a vos mismo).
@@ -41,7 +42,8 @@ Manda el audio de una app de la PC a uno o más celulares o tablets Android por 
 | Síntoma | Qué probar |
 |---|---|
 | El celular no aparece en la PC | 1) misma red WiFi; 2) la app abierta en el celular; 3) cerrá y volvé a abrir el programa de la PC; 4) en el Firewall de Windows, que **Audio WiFi Cast** tenga permitidas las redes privadas; 5) que la red de la PC sea «Privada» (Configuración → Red). |
-| «Código incorrecto» | Mirá el código actual en el celular (cambia tras 5 intentos fallidos y bloquea 30 s). |
+| El celular figura «No verificado» y no recibe audio | Actualizá la app del celular con la compilada del mismo código que el programa de la PC (las anteriores no contestan la verificación; no hace falta emparejar de nuevo) y dejá el servicio iniciado. Si ya está actualizada, revisá que no haya aislamiento entre equipos en la red. |
+| «Código incorrecto» | Mirá el código actual en el celular (cambia tras 5 intentos fallidos y bloquea el emparejamiento 30 s; el bloqueo se duplica en cada nueva ronda). |
 | Se corta el audio | Acercá el celular al router; usá 5 GHz; en el celular subí el **Buffer** en «Detalles». |
 | El celular quedó emparejado con otra PC | En el celular tocá **Olvidar PC** y empareá de nuevo. |
 | No suena la app que arrastré | La app tiene que estar reproduciendo en la PC. Si se cierra, la ruta espera y vuelve sola. |
@@ -51,7 +53,8 @@ Manda el audio de una app de la PC a uno o más celulares o tablets Android por 
 - Desinstalar: Configuración → Aplicaciones → **Audio WiFi Cast** → Desinstalar (también borra la regla del Firewall).
 
 ## Seguridad (qué protege y qué no)
-- Cada celular solo acepta audio de la PC con la que se emparejó: los paquetes llevan una firma que depende del código.
+- El celular emparejado descarta el audio que no venga firmado con la clave acordada al emparejar. Eso frena a quien no tiene la clave, pero la protección es limitada (ver abajo).
+- La clave depende de un código de solo 6 dígitos: quien **capture o suplante el emparejamiento** puede deducirla probando todos los códigos y **falsificar audio**. Emparejá **solo en redes de confianza**; si lo hiciste en una red dudosa, tocá **Olvidar PC** en el celular y emparejá de nuevo en una segura.
 - El audio **no va cifrado**: cualquiera con acceso a tu WiFi podría escucharlo si captura el tráfico. Usá una red de confianza.
 
 ## Red: lo que más pesa en la calidad

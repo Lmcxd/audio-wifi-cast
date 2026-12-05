@@ -12,6 +12,7 @@ pub mod proto;
 pub mod ring;
 pub mod sessions;
 pub mod store;
+pub mod verify;
 pub mod wav;
 
 pub use engine::{DestSpec, Engine, RouteSpec, SourceSpec, Stats};

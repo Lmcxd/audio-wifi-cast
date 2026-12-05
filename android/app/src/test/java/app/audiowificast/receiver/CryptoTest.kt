@@ -31,6 +31,35 @@ class CryptoTest {
         assertEquals("18cc45c584bff3ae4a1e965a0d20c72b1f40980c1b89057de33c782feaf84c3c",
             Crypto.hex(Crypto.unpairMac(key, pcId)))
 
+    private val aliveN = Crypto.unhex("202122232425262728292a2b2c2d2e2f")!!
+    private val aliveIp = "192.0.2.10"
+
+    @Test fun aliveVectors() {
+        assertEquals("1957c6ed5d263fff35bc2448445e4c06fc33c326ff2a8f29d4b56981aea11869",
+            Crypto.hex(Crypto.aliveRequestMac(key, pcId, aliveN, aliveIp)))
+        assertEquals("4bb54dc04e7d4368249ba0318ad2a0988035c1b77c8f4da7a08f9524369f3b3b",
+            Crypto.hex(Crypto.aliveMac(key, aliveN, aliveIp)))
+    }
+
+    @Test fun aliveOnlyAnswersOwnPcAndOwnIp() {
+        val req = Crypto.aliveRequestMac(key, pcId, aliveN, aliveIp)
+        val mine = { listOf(aliveIp) }
+        assertEquals(Crypto.hex(Crypto.aliveMac(key, aliveN, aliveIp)),
+            Crypto.hex(Crypto.aliveReply(key, pcId, pcId, aliveIp, aliveN, req, mine)!!))
+        // sin emparejar, otra PC, pedido sin firma valida, n mal formado
+        assertNull(Crypto.aliveReply(null, "", pcId, aliveIp, aliveN, req, mine))
+        assertNull(Crypto.aliveReply(key, "otra-pc", pcId, aliveIp, aliveN, req, mine))
+        assertNull(Crypto.aliveReply(key, pcId, pcId, aliveIp, aliveN, ByteArray(32), mine))
+        assertNull(Crypto.aliveReply(key, pcId, pcId, aliveIp, null, req, mine))
+        assertNull(Crypto.aliveReply(key, pcId, pcId, aliveIp, ByteArray(8), req, mine))
+        // desafio reenviado por un intermediario: la IP no es nuestra
+        val other = "192.0.2.66"
+        val relayed = Crypto.aliveRequestMac(key, pcId, aliveN, other)
+        assertNull(Crypto.aliveReply(key, pcId, pcId, other, aliveN, relayed, mine))
+        // y si cambia la IP para que sea la nuestra, la firma del pedido ya no vale
+        assertNull(Crypto.aliveReply(key, pcId, pcId, aliveIp, aliveN, relayed, mine))
+    }
+
     @Test fun audioPacketVector() {
         val pcm = Crypto.unhex("0100ffff0200feff")!!
         val pkt = Crypto.buildPacket(key, 42, 1234567890123L, pcm)

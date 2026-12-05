@@ -52,6 +52,14 @@ def unpair_mac(K, pc_id):
     return H(K, b"unpair", pc_id.encode())
 
 
+def alive_request_mac(K, pc_id, n, ip):
+    return H(K, b"alive-req", pc_id.encode(), n, ip.encode())
+
+
+def alive_mac(K, n, ip):
+    return H(K, b"alive", n, ip.encode())
+
+
 def build_packet(K, seq, ts_us, pcm, magic=0xA7, version=1):
     head = struct.pack("<BBHIQ", magic, version, 0, seq & 0xFFFFFFFF, ts_us)
     sig = hmac.new(K, head + pcm, hashlib.sha256).digest()[:8]
@@ -72,6 +80,8 @@ def selftest():
         ("K", K.hex(), "a95d7a534df93be1b13b411bdd3d88735ffa9a510bab22918302cac6f02bbc73"),
         ("proof (cel)", phone_proof(K, n1, n2).hex(), "87453cb5d6b4c449aba5544cc7568f0adb4faa9f930ab9b92bd902f3af21032f"),
         ("unpair mac", unpair_mac(K, "pc-test").hex(), "18cc45c584bff3ae4a1e965a0d20c72b1f40980c1b89057de33c782feaf84c3c"),
+        ("alive req", alive_request_mac(K, "pc-test", bytes(range(0x20, 0x30)), "192.0.2.10").hex(), "1957c6ed5d263fff35bc2448445e4c06fc33c326ff2a8f29d4b56981aea11869"),
+        ("alive resp", alive_mac(K, bytes(range(0x20, 0x30)), "192.0.2.10").hex(), "4bb54dc04e7d4368249ba0318ad2a0988035c1b77c8f4da7a08f9524369f3b3b"),
         ("encabezado", pkt[:16].hex(), "a70100002a000000cb04fb711f010000"),
         ("PCM", pkt[16:24].hex(), "0100ffff0200feff"),
         ("firma", pkt[24:].hex(), "ce6cadebe0561871"),
@@ -193,6 +203,14 @@ def live(args):
     r = ask(cs, ip, {"t": "pair", "pc": pc_id, "pcname": "PC-PRUEBA", "n1": n1b.hex(),
                      "proof": pair_proof(k0, pc_id, n1b).hex()})
     R.check("segundo pair estando emparejado -> error 'already'", r == {"t": "error", "e": "already"}, f"respuesta {r}")
+
+    print("(c2) desafio de direccion (alive)")
+    n = os.urandom(16)
+    r = ask(cs, ip, {"t": "alive", "pc": pc_id, "ip": ip, "n": n.hex(), "mac": alive_request_mac(K, pc_id, n, ip).hex()})
+    R.check("alive con la IP del celular -> MAC valido", r == {"t": "alive", "mac": alive_mac(K, n, ip).hex()}, f"respuesta {r}")
+    other = "192.0.2.66"
+    r = ask(cs, ip, {"t": "alive", "pc": pc_id, "ip": other, "n": n.hex(), "mac": alive_request_mac(K, pc_id, n, other).hex()})
+    R.check("alive con una IP ajena -> sin respuesta", r is None, f"respuesta {r}")
 
     print(f"(d) audio: {args.seconds} s de seno 440 Hz firmado, 200 paquetes/s x {FRAMES} cuadros")
     base = ask(cs, ip, {"t": "info"})

@@ -62,8 +62,8 @@
 
   function structureOf(s) {
     return JSON.stringify([
-      s.devices.map((d) => [d.id, d.name, d.state]),
-      s.routes.map((r) => [r.source, r.device]),
+      s.devices.map((d) => [d.id, d.name, d.state, d.link, d.ip]),
+      s.routes.map((r) => [r.source, r.device, r.capture]),
       s.apps.map((a) => [a.name, a.present, a.active]),
       s.discovery_error || '',
     ]);
@@ -71,9 +71,13 @@
 
   const devName = (id) => (state.devices.find((d) => d.id === id) || { name: id }).name;
 
+  // solo se manda audio a un celular emparejado cuya direccion paso la verificacion
+  const canSend = (d) => d.state === 'paired' && d.link === 'verified';
+  const linkText = (d) => d.link === 'verifying' ? 'Verificando' : 'No verificado';
+
   function statusOf(d) {
     switch (d.state) {
-      case 'paired': return ['online', 'En línea · emparejado'];
+      case 'paired': return canSend(d) ? ['online', 'En línea · emparejado'] : ['warn', 'Emparejado · ' + linkText(d).toLowerCase()];
       case 'unpaired': return ['warn', 'Sin emparejar'];
       case 'offline': return ['', 'Sin conexión'];
       case 'nokey': return ['warn', 'Falta la clave de esta PC'];
@@ -88,7 +92,12 @@
     if (offline.length) { const names = [...new Set(offline.map((r) => devName(r.device)))]; return `${names.join(' y ')} sin conexión: ${offline.length === 1 ? 'su ruta espera' : 'sus rutas esperan'} a que vuelva.`; }
     const closed = s.routes.filter((r) => { const a = s.apps.find((x) => x.name.toLowerCase() === r.source.toLowerCase()); return !a || !a.present; });
     if (closed.length) { const c = closed[0].source; return kindOf(c) === 'input' ? `${shortName(c)} está desconectada: su ruta suena cuando vuelva.` : `${c} no está abierta: su ruta suena cuando vuelva a reproducir.`; }
-    const live = s.routes;
+    const unchecked = s.routes.map((r) => s.devices.find((x) => x.id === r.device)).find((d) => d && d.state === 'paired' && !canSend(d));
+    if (unchecked) return unchecked.link === 'verifying' ? `Verificando ${unchecked.name}…` : `${unchecked.name} no verificado: no se le manda audio. Revisá que su app esté actualizada.`;
+    const failed = s.routes.find((r) => r.capture === 'failed');
+    if (failed) return `No se pudo capturar ${shortName(failed.source)}: se reintenta solo.`;
+    const live = s.routes.filter((r) => r.live);
+    if (!live.length && s.routes.length) return 'Preparando el envío…';
     if (live.length) {
       const r = live[0]; const more = live.length - 1;
       return `${shortName(r.source)} suena en ${devName(r.device)}${more ? ` y en ${more} ruta${more > 1 ? 's' : ''} más` : ''}.`;
@@ -105,8 +114,9 @@
     $('#pcname').textContent = s.pc.name;
     $('#finding').textContent = findingOf(s);
     const banner = $('#banner');
-    banner.hidden = !s.discovery_error;
-    banner.textContent = s.discovery_error || '';
+    const avisos = [s.discovery_error, s.store_warning].filter(Boolean).join(' · ');
+    banner.hidden = !avisos;
+    banner.textContent = avisos;
     $('#empty').hidden = s.devices.length > 0;
 
     const key = structureOf(s);
@@ -123,12 +133,12 @@
 
   function renderKpis() {
     const s = state;
-    const paired = s.devices.filter((d) => d.state === 'paired').length;
+    const paired = s.devices.filter(canSend).length;
     const total = s.devices.length;
     const sounding = s.apps.filter((a) => a.present && a.active).length;
     const cuts = s.routes.reduce((n, r) => n + (r.underruns || 0), 0);
     const cells = [
-      ['Celulares en línea', `${paired}<span class="unit">de ${total}</span>`, 'emparejados y a la vista ahora'],
+      ['Celulares en línea', `${paired}<span class="unit">de ${total}</span>`, 'emparejados y verificados ahora'],
       ['Rutas activas', `${s.routes.filter((r) => r.live).length}<span class="unit">de ${s.routes.length}</span>`, 'app → celular, mandando audio'],
       ['Fuentes sonando', `${sounding}`, 'apps y entradas con señal ahora'],
       ['Cortes de audio', `${cuts}`, 'desde que arrancó cada ruta'],
@@ -151,7 +161,11 @@
         const a = s.apps.find((x) => x.name.toLowerCase() === r.source.toLowerCase());
         let pill = '<span class="pill ok">Mandando</span>';
         if (d.state !== "paired") pill = '<span class="pill warn">Esperando al celular</span>';
+        else if (!canSend(d)) pill = '<span class="pill warn">' + linkText(d) + '</span>';
         else if (!a || !a.present) pill = '<span class="pill warn">' + (kindOf(r.source) === 'input' ? 'Entrada desconectada' : 'App cerrada') + '</span>';
+        else if (r.capture === 'failed') pill = '<span class="pill bad">Falló la captura</span>';
+        else if (!r.live) pill = '<span class="pill">Iniciando</span>';
+        else if (r.capture === 'partial') pill = '<span class="pill warn">Mandando en parte</span>';
         else if (!a.active) pill = '<span class="pill">En silencio</span>';
         return `<tr><td><div class="ident">${srcAvatar(r.source)}<span>${esc(shortName(r.source))}</span></div></td>
           <td class="muted">${esc(d.name)}</td><td class="num">${Math.round(r.gain * 100)}%</td><td>${pill}</td>
@@ -225,11 +239,12 @@
 
   function routeCard(r, d) {
     const app = state.apps.find((a) => a.name.toLowerCase() === r.source.toLowerCase()) || { name: r.source, active: false, present: false };
-    const waiting = !(d.state === 'paired' && app.present);
+    const failed = r.capture === 'failed';
+    const waiting = !(canSend(d) && app.present) || failed;
     const c = el('div', 'route' + (waiting ? ' waiting' : ''));
     c.dataset.source = r.source; c.dataset.device = r.device;
     const isIn = kindOf(r.source) === 'input';
-    const sub = d.state !== 'paired' ? 'Esperando al celular' : (!app.present ? (isIn ? 'Entrada desconectada' : 'La app no está abierta') : (app.active ? (isIn ? 'Con señal' : 'Sonando') : (isIn ? 'Sin señal ahora' : 'Sin sonido ahora')));
+    const sub = d.state !== 'paired' ? 'Esperando al celular' : !canSend(d) ? linkText(d) : (!app.present ? (isIn ? 'Entrada desconectada' : 'La app no está abierta') : failed ? 'Falló la captura, reintentando' : (app.active ? (isIn ? 'Con señal' : 'Sonando') : (isIn ? 'Sin señal ahora' : 'Sin sonido ahora')));
     const pct = Math.round(r.gain * 100);
     c.innerHTML = `<div class="route-top">${srcAvatar(r.source)}
         <div class="body"><div class="name" title="${esc(r.source)}">${esc(shortName(r.source))}</div><div class="sub">${esc(sub)}</div></div>
@@ -299,7 +314,10 @@
         b.title = 'Olvidar este celular';
         b.addEventListener('click', async () => {
           if (!confirm(`¿Olvidar "${d.name}"? Se borran su emparejamiento y sus rutas.`)) return;
-          try { await invoke('forget_device', { id: d.id }); } catch (e) { toast(String(e)); }
+          try {
+            const aviso = await invoke('forget_device', { id: d.id });
+            if (aviso) toast(aviso, 8000);
+          } catch (e) { toast(String(e)); }
           structKey = ''; refresh();
         });
         head.append(b);
@@ -412,12 +430,12 @@
         { name: 'Micrófono (Dispositivo virtual)', kind: 'input', default: false, pid: 0, active: false, peak: 0, present: true },
       ],
       devices: [
-        { id: 'a1', name: 'Celular de prueba', ip: '192.168.1.10', online: true, state: 'paired' },
+        { id: 'a1', name: 'Celular de prueba', ip: '192.168.1.10', online: true, state: 'paired', link: 'verified' },
         { id: 'b2', name: 'Tablet de prueba', ip: '192.168.1.11', online: true, state: 'unpaired' },
         { id: 'c3', name: 'Tablet del estudio', ip: '192.168.1.12', online: false, state: 'offline' },
       ],
-      routes: [{ source: 'Reproductor', device: 'a1', gain: 1, live: true, underruns: 0, level: 0.4 },
-        { source: 'Headset Microphone (Placa de audio)', device: 'a1', gain: 0.8, live: true, underruns: 0, level: 0.2 }],
+      routes: [{ source: 'Reproductor', device: 'a1', gain: 1, live: true, capture: 'ok', underruns: 0, level: 0.4 },
+        { source: 'Headset Microphone (Placa de audio)', device: 'a1', gain: 0.8, live: true, capture: 'ok', underruns: 0, level: 0.2 }],
     };
     const wave = (t, k) => Math.abs(Math.sin(t / 380 + k)) * Math.abs(Math.sin(t / 1100 + k * 2));
     return async (cmd, args = {}) => {
@@ -429,12 +447,12 @@
       }
       if (cmd === 'set_route') {
         const r = m.routes.find((x) => x.source === args.source && x.device === args.device);
-        if (r) r.gain = args.gain; else m.routes.push({ source: args.source, device: args.device, gain: args.gain, live: true, underruns: 0, level: 0 });
+        if (r) r.gain = args.gain; else m.routes.push({ source: args.source, device: args.device, gain: args.gain, live: true, capture: 'ok', underruns: 0, level: 0 });
       }
       if (cmd === 'remove_route') m.routes = m.routes.filter((x) => !(x.source === args.source && x.device === args.device));
       if (cmd === 'pair_device') {
         if (args.code !== '123456') throw 'código incorrecto';
-        m.devices.find((d) => d.id === args.id).state = 'paired'; return 'Emparejado con ' + m.devices.find((d) => d.id === args.id).name;
+        Object.assign(m.devices.find((d) => d.id === args.id), { state: 'paired', link: 'verified' }); return 'Emparejado con ' + m.devices.find((d) => d.id === args.id).name;
       }
       if (cmd === 'forget_device') { m.devices = m.devices.filter((d) => d.id !== args.id); m.routes = m.routes.filter((r) => r.device !== args.id); }
       return null;

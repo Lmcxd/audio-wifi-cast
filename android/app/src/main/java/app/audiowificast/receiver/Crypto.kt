@@ -54,6 +54,28 @@ object Crypto {
     /** MAC de olvidar: H(K, "unpair", pc_id) */
     fun unpairMac(key: ByteArray, pcId: String): ByteArray = h(key, s("unpair"), s(pcId))
 
+    /** MAC del desafio de direccion que manda la PC: H(K, "alive-req", pc_id, n, ip) */
+    fun aliveRequestMac(key: ByteArray, pcId: String, n: ByteArray, ip: String): ByteArray =
+        h(key, s("alive-req"), s(pcId), n, s(ip))
+
+    /** Respuesta del celular al desafio: H(K, "alive", n, ip) */
+    fun aliveMac(key: ByteArray, n: ByteArray, ip: String): ByteArray = h(key, s("alive"), n, s(ip))
+
+    /**
+     * Decide si se contesta un desafio de direccion y con que MAC (null = no contestar). Solo si se
+     * esta emparejado (`key`) con esa PC, el pedido viene firmado y `ip` es una direccion propia:
+     * asi un intermediario que anuncia nuestro id con su IP no puede reenviarnos el desafio.
+     */
+    fun aliveReply(
+        key: ByteArray?, pairedPc: String, pc: String, ip: String, n: ByteArray?, mac: ByteArray?,
+        localIps: () -> Collection<String>
+    ): ByteArray? {
+        if (key == null || pc != pairedPc || n == null || n.size != 16 || mac == null) return null
+        if (!constantTimeEquals(aliveRequestMac(key, pc, n, ip), mac)) return null
+        if (ip !in localIps()) return null
+        return aliveMac(key, n, ip)
+    }
+
     /** Comparacion en tiempo constante. */
     fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)
 

@@ -1,7 +1,12 @@
 [package]
 name = "awc-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
+license = "MIT"
+
+[features]
+# grabacion WAV de diagnostico (la usa `awc-cli run --rec-dir`)
+rec = []
 
 [dependencies]
 sha2 = "0.10"

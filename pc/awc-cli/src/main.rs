@@ -17,16 +17,19 @@
 //!   "devices": {
 //!     "prueba": "127.0.0.1:5005",                       // sin firma (solo pruebas)
 //!     "celular":  {"id": "a1b2c3d4e5f60718"},             // emparejado: clave del almacen + IP descubierta
+//!                                                        // (con "id" solo se manda si la IP pasa el desafio "alive")
 //!     "otro":   {"addr": "192.168.1.9:5004", "key": "<64 hex>"}
 //!   },
 //!   "routes":  [ {"source": "musica", "device": "celular", "gain": 1.0} ]
 //! }
 
-use awc_core::discovery::{self, Discovery, BEACON_PORT};
+use awc_core::discovery::{self, Discovery, AUDIO_PORT, BEACON_PORT};
 use awc_core::store::{PairedDevice, Store};
+use awc_core::verify::{LinkStatus, Verifier};
 use awc_core::{list_audio_apps, list_inputs, proto, DestSpec, Engine, RouteSpec, SourceSpec};
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Deserialize, Default)]
@@ -65,6 +68,15 @@ struct RouteDef {
 
 fn one() -> f32 {
     1.0
+}
+
+/// Carga el almacen de la PC y muestra el aviso si el archivo estaba ilegible.
+fn load_store(path: &std::path::PathBuf) -> Store {
+    let s = Store::load(path);
+    if let Some(w) = &s.load_warning {
+        eprintln!("aviso: {w}");
+    }
+    s
 }
 
 fn cmd_list() {
@@ -155,7 +167,8 @@ fn cmd_discover(args: &[String]) {
             return;
         }
     };
-    let store = Store::load(&Store::default_path());
+    let store = load_store(&Store::default_path());
+    d.set_known(store.devices.keys().cloned());
     println!("escuchando anuncios {secs} s en UDP {BEACON_PORT}...");
     std::thread::sleep(Duration::from_secs(secs));
     print_devices(&d, &store);
@@ -167,7 +180,7 @@ fn cmd_pair(args: &[String]) {
         return;
     };
     let path = Store::default_path();
-    let mut store = Store::load(&path);
+    let mut store = load_store(&path);
     // ip directa o id descubierto
     let (id, name, ip, ctrl) = if target.contains('.') {
         let info = match discovery::info(target, 5006) {
@@ -188,6 +201,7 @@ fn cmd_pair(args: &[String]) {
                 return;
             }
         };
+        d.set_known(store.devices.keys().cloned());
         let mut found = None;
         for _ in 0..30 {
             if let Some(i) = d.find(target) {
@@ -227,7 +241,7 @@ fn cmd_unpair(args: &[String]) {
         return;
     };
     let path = Store::default_path();
-    let mut store = Store::load(&path);
+    let mut store = load_store(&path);
     let Some(dev) = store.devices.get(id).cloned() else {
         eprintln!("ese id no esta en el almacen");
         return;
@@ -235,14 +249,16 @@ fn cmd_unpair(args: &[String]) {
     let key = store.key_of(id).expect("clave invalida en el almacen");
     match discovery::unpair(&dev.last_ip, 5006, &key, &store.pc_id) {
         Ok(_) => println!("el celular olvido esta PC"),
-        Err(e) => eprintln!("el celular no contesto ({e}); se borra igual del almacen local"),
+        Err(e) => eprintln!("el celular no confirmo ({e}); se borra igual del almacen local"),
     }
     store.devices.remove(id);
-    let _ = store.save(&path);
+    if let Err(e) = store.save(&path) {
+        eprintln!("no se pudo guardar el almacen: {e}");
+    }
 }
 
 fn cmd_devices() {
-    let store = Store::load(&Store::default_path());
+    let store = load_store(&Store::default_path());
     println!("esta PC: {} ({})", store.pc_name, store.pc_id);
     if store.devices.is_empty() {
         println!("(sin celulares emparejados)");
@@ -304,40 +320,62 @@ fn resolve_sources(cfg: &Config) -> (Vec<SourceSpec>, Vec<String>) {
     (ok, missing)
 }
 
-/// Resuelve los dispositivos de la config (direccion fija, clave hex o id emparejado).
-fn resolve_devices(cfg: &Config, store: &Store, disc: Option<&Discovery>) -> (Vec<DestSpec>, Vec<String>) {
+/// Resuelve los dispositivos de la config (direccion fija, clave hex o id emparejado). Con id,
+/// solo se manda a una direccion que haya pasado el desafio "alive" (no espera a la red: hasta
+/// entonces figura sin resolver).
+fn resolve_devices(cfg: &Config, store: &Store, disc: Option<&Discovery>, verifier: &Verifier) -> (Vec<DestSpec>, Vec<String>) {
     let mut ok = Vec::new();
     let mut missing = Vec::new();
     for (name, def) in &cfg.devices {
-        let spec = match def {
-            DeviceDef::Addr(a) => Some(DestSpec { name: name.clone(), addr: a.clone(), key: None }),
-            DeviceDef::Full { addr, key, id } => {
-                let key_b: Option<[u8; 32]> = key
-                    .as_deref()
-                    .and_then(proto::from_hex_fixed)
-                    .or_else(|| id.as_deref().and_then(|i| store.key_of(i)));
-                let addr_s = addr.clone().or_else(|| {
-                    let i = disc?.find(id.as_deref()?)?;
-                    if i.online { Some(format!("{}:{}", i.ip, i.audio_port)) } else { None }
-                });
-                match (addr_s, key_b) {
-                    (Some(a), Some(k)) => Some(DestSpec { name: name.clone(), addr: a, key: Some(k) }),
-                    _ => None,
-                }
+        let (addr, key, id) = match def {
+            DeviceDef::Addr(a) => {
+                ok.push(DestSpec { name: name.clone(), addr: a.clone(), key: None });
+                continue;
+            }
+            DeviceDef::Full { addr, key, id } => (addr.as_deref(), key.as_deref(), id.as_deref()),
+        };
+        let key_b: Option<[u8; 32]> =
+            key.and_then(proto::from_hex_fixed).or_else(|| id.and_then(|i| store.key_of(i)));
+        let Some(k) = key_b else {
+            missing.push(name.clone());
+            continue;
+        };
+        let Some(id) = id else {
+            // direccion y clave puestas a mano: no sale de ningun anuncio
+            match addr {
+                Some(a) => ok.push(DestSpec { name: name.clone(), addr: a.to_string(), key: Some(k) }),
+                None => missing.push(name.clone()),
+            }
+            continue;
+        };
+        let (status, port) = match addr {
+            Some(a) => {
+                let fixed = a.to_socket_addrs().ok().and_then(|mut it| it.find(SocketAddr::is_ipv4));
+                let Some(sa) = fixed else {
+                    missing.push(name.clone());
+                    continue;
+                };
+                let ip = sa.ip().to_string();
+                (verifier.poll(&format!("{id}@{ip}"), &k, &[(ip.clone(), true)]), sa.port())
+            }
+            None => {
+                let addrs = disc.and_then(|d| d.find(id)).map(|i| i.addrs).unwrap_or_default();
+                (verifier.poll_heard(id, &k, &addrs), AUDIO_PORT)
             }
         };
-        match spec {
-            Some(s) => ok.push(s),
-            None => missing.push(name.clone()),
+        match status {
+            LinkStatus::Verified(ip) => ok.push(DestSpec { name: name.clone(), addr: format!("{ip}:{port}"), key: Some(k) }),
+            LinkStatus::Verifying => missing.push(format!("{name} (verificando)")),
+            LinkStatus::Unverified => missing.push(format!("{name} (no verificado)")),
         }
     }
     (ok, missing)
 }
 
-fn apply(engine: &Engine, cfg: &Config, store: &Store, disc: Option<&Discovery>) -> Vec<String> {
+fn apply(engine: &Engine, cfg: &Config, store: &Store, disc: Option<&Discovery>, verifier: &Verifier) -> Vec<String> {
     let (sources, mut missing) = resolve_sources(cfg);
     engine.set_sources(&sources);
-    let (dests, miss_d) = resolve_devices(cfg, store, disc);
+    let (dests, miss_d) = resolve_devices(cfg, store, disc, verifier);
     missing.extend(miss_d);
     if let Err(e) = engine.set_dests(&dests) {
         eprintln!("dispositivos: {e}");
@@ -384,7 +422,7 @@ fn cmd_run(args: &[String]) {
             return;
         }
     };
-    let store = Store::load(&Store::default_path());
+    let store = load_store(&Store::default_path());
     // el descubrimiento solo hace falta si algun dispositivo se pide por id
     let needs_disc = cfg.devices.values().any(|d| matches!(d, DeviceDef::Full { id: Some(_), addr: None, .. }));
     let disc = if needs_disc {
@@ -398,7 +436,12 @@ fn cmd_run(args: &[String]) {
     } else {
         None
     };
-    let mut missing = apply(&engine, &cfg, &store, disc.as_ref());
+    if let Some(d) = &disc {
+        d.set_known(store.devices.keys().cloned());
+    }
+    let verifier = Verifier::new(&store.pc_id);
+    let mut seen_changes = verifier.changes();
+    let mut missing = apply(&engine, &cfg, &store, disc.as_ref(), &verifier);
     println!("[{:>5.1}s] config cargada", started.elapsed().as_secs_f32());
     let mut last_stats = Instant::now();
     let mut last_retry = Instant::now();
@@ -418,15 +461,17 @@ fn cmd_run(args: &[String]) {
             match load(path) {
                 Ok(c) => {
                     cfg = c;
-                    missing = apply(&engine, &cfg, &store, disc.as_ref());
+                    missing = apply(&engine, &cfg, &store, disc.as_ref(), &verifier);
                     println!("[{t:>5.1}s] config RECARGADA");
                 }
                 Err(e) => eprintln!("[{t:>5.1}s] {e} (se mantiene la anterior)"),
             }
         }
-        if last_retry.elapsed() >= Duration::from_secs(2) {
+        // tambien enseguida cuando una verificacion cambia el estado de un celular
+        if last_retry.elapsed() >= Duration::from_secs(2) || verifier.changes() != seen_changes {
             last_retry = Instant::now();
-            missing = apply(&engine, &cfg, &store, disc.as_ref());
+            seen_changes = verifier.changes();
+            missing = apply(&engine, &cfg, &store, disc.as_ref(), &verifier);
         }
         if last_stats.elapsed() >= Duration::from_secs(2) {
             last_stats = Instant::now();
@@ -437,7 +482,7 @@ fn cmd_run(args: &[String]) {
                     "{}(pid {}{}) pico {:.2} | ",
                     src.name,
                     src.pid,
-                    if src.failed { " FALLO" } else if src.running { "" } else { " iniciando" },
+                    if src.failed { " FALLO" } else if src.partial { " FALLO PARCIAL" } else if src.running { "" } else { " iniciando" },
                     src.peak as f32 / 32767.0
                 );
             }

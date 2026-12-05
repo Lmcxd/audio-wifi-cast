@@ -1,3 +1,7 @@
 * text=auto
 *.png binary
 *.ico binary
+# wrapper de Gradle: finales de linea segun donde se ejecuta
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary

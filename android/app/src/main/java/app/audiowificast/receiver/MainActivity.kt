@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -34,7 +35,8 @@ import kotlin.math.sin
  * Pantalla del receptor. Inicia el servicio al abrirse (el servicio sigue al salir de la pantalla).
  * Pregunta de la pantalla: "llega audio a este equipo y suena bien?".
  *
- * Extras de intent (scripts de prueba): --ei prefill N, --ez autostart true, --ei rec SEGUNDOS.
+ * Extras de intent, solo en builds depurables (la version de entrega los ignora todos):
+ * scripts de prueba: --ei prefill N.
  * Solo depuracion visual (no tocan el estado real): --ez demo true
  *   --es demostracion sinemparejar|bloqueo|emparejado|esperando|cortes   --ez detalles true
  *   --ei anchoDp 360 (dibuja la columna con el ancho de un telefono).
@@ -44,16 +46,18 @@ class MainActivity : Activity() {
     /** Lo que la pantalla dibuja. Sale del estado real o, en modo demostracion, de datos de ejemplo. */
     private class Snap(
         val paired: Boolean, val pc: String, val device: String, val code: String, val lock: Int,
+        val fails: Long, val failFrom: String,
         val running: Boolean, val receiving: Boolean, val frac: Float,
         val rx: Long, val bad: Long, val lost: Long, val cuts: Long,
         val s: LongArray, val bufFrames: Int, val pktFrames: Int, val gapMax: Long, val gapDev: Double,
-        val rec: String, val error: String?
+        val error: String?, val noOutput: Boolean = false, val oldAudio: Boolean = false
     )
 
     private val AR = Locale("es", "AR")
     private val ui = Handler(Looper.getMainLooper())
     private val stats = LongArray(16)
     private var refreshing = false
+    private val tick = Runnable { refresh() }
     private var demo: String? = null
     private var demoW = 0
     private var open = false
@@ -61,6 +65,7 @@ class MainActivity : Activity() {
     private var level = 0f
     private var lastRx = -1L
     private var lastRxAt = 0L
+    private var noOutSince = 0L
     private val t0 = SystemClock.elapsedRealtime()
 
     private lateinit var tvDevice: TextView
@@ -72,6 +77,7 @@ class MainActivity : Activity() {
     private lateinit var tvLock: TextView
     private lateinit var tvPc: TextView
     private lateinit var tvLive: TextView
+    private lateinit var tvWarn: TextView
     private lateinit var dotLive: View
     private lateinit var meter: LevelMeter
     private lateinit var tvBufVal: TextView
@@ -83,7 +89,6 @@ class MainActivity : Activity() {
     private lateinit var tvDetToggle: TextView
     private lateinit var chev: Chevron
     private lateinit var tvTarget: TextView
-    private lateinit var tvRec: TextView
     private lateinit var tvErr: TextView
     private lateinit var kv: List<TextView>
 
@@ -106,8 +111,19 @@ class MainActivity : Activity() {
         }
         applyControlExtras(intent)
         startService() // se inicia siempre al abrir
+    }
+
+    // La pantalla solo se refresca mientras es visible.
+    override fun onStart() {
+        super.onStart()
         refreshing = true
         refresh()
+    }
+
+    override fun onStop() {
+        refreshing = false
+        ui.removeCallbacks(tick)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -124,23 +140,25 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        refreshing = false
         ui.removeCallbacksAndMessages(null)
         super.onDestroy() // el servicio NO se detiene al salir de la pantalla
     }
 
+    /** La actividad es exportada: sin este filtro cualquier app podria manejar el receptor con extras. */
+    private val debuggable get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     private fun readExtras(i: Intent?) {
+        if (!debuggable) return
         demo = if (i?.getBooleanExtra("demo", false) == true) (i.getStringExtra("demostracion") ?: "emparejado") else null
         demoW = i?.getIntExtra("anchoDp", 0) ?: 0
         open = i?.getBooleanExtra("detalles", false) ?: false
     }
 
     private fun applyControlExtras(i: Intent?) {
-        // Control por adb: am start ... --ei prefill 720 --ez autostart true --ei rec 60
+        if (!debuggable) return
+        // Control por adb: am start ... --ei prefill 720
         i?.let {
             if (it.hasExtra("prefill")) ReceiverState.setTarget(it.getIntExtra("prefill", ReceiverState.targetFrames))
-            val secs = it.getIntExtra("rec", 0)
-            if (secs > 0) ui.postDelayed({ ReceiverState.recordFor(this, secs) }, 1500)
         }
     }
 
@@ -334,6 +352,11 @@ class MainActivity : Activity() {
         // Emparejado: estado vivo y medidor.
         tvPc = tv(20f, Tk.TXT, 600).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         tvLive = tv(14f, Tk.T2)
+        tvWarn = tv(13f, Tk.AMBER).apply {
+            text = "Se rechaza audio con hora anterior a la ya recibida (audio repetido, o la PC atrasó su reloj). " +
+                "Si cambiaste la hora de la PC, tocá «Olvidar PC» y volvé a emparejar."
+            visibility = View.GONE
+        }
         dotLive = dot(Tk.T3)
         meter = LevelMeter(this)
         tvBufVal = tv(24f, Tk.TXT, 600)
@@ -354,6 +377,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(tvPc)
             addView(liveRow, lp(WRAP_CONTENT, WRAP_CONTENT, top = 8))
+            addView(tvWarn, lp(MATCH_PARENT, WRAP_CONTENT, top = 8))
             addView(tv(13f, Tk.T2).apply { text = "Nivel de audio" }, lp(WRAP_CONTENT, WRAP_CONTENT, top = 22))
             addView(meter, lp(MATCH_PARENT, dp(if (wide) 44 else 36), top = 10))
             addView(fig, lp(WRAP_CONTENT, WRAP_CONTENT, top = 18))
@@ -405,7 +429,10 @@ class MainActivity : Activity() {
         btnForget = pill("Olvidar PC", Kind.DANGER) {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Olvidar PC")
-                .setMessage("¿Olvidar la PC emparejada? Se genera un código nuevo y deberá emparejar de nuevo.")
+                .setMessage(
+                    if (ReceiverState.paired) "¿Olvidar la PC emparejada? Se genera un código nuevo y deberá emparejar de nuevo."
+                    else "¿Reiniciar el bloqueo por intentos fallidos? Se genera un código nuevo."
+                )
                 .setPositiveButton("Olvidar") { _, _ -> if (demo == null) { ReceiverState.forget(); refresh() } }
                 .setNegativeButton("Cancelar", null)
                 .show()
@@ -458,9 +485,7 @@ class MainActivity : Activity() {
             "Modo", "API", "Latencia de Oboe", "Puertos")
         val rows = labels.map { kvRow(it) }
         kv = rows.map { it.second }
-        tvRec = tv(13f, Tk.T2)
         tvErr = tv(13f, Tk.ERR_SOFT)
-        val recBtn = pill("Grabar 60 s", Kind.SECONDARY) { if (demo == null) ReceiverState.recordFor(this, 60) }
 
         val nest = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -484,8 +509,6 @@ class MainActivity : Activity() {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(nest, lp(MATCH_PARENT, WRAP_CONTENT, top = 14))
-            addView(recBtn, lp(MATCH_PARENT, dp(44), top = 14))
-            addView(tvRec, lp(WRAP_CONTENT, WRAP_CONTENT, top = 8))
             addView(tvErr, lp(WRAP_CONTENT, WRAP_CONTENT, top = 8))
         }
         detBody = body
@@ -510,12 +533,16 @@ class MainActivity : Activity() {
         if (lastRx < 0) lastRx = st.rx
         if (st.rx != lastRx) { lastRx = st.rx; lastRxAt = now }
         val receiving = running && st.paired && lastRxAt != 0L && now - lastRxAt < 1500
+        // sin salida de audio por mas de medio segundo (una reapertura normal es mas corta)
+        if (!running || NativeAudio.isOpen()) noOutSince = 0L else if (noOutSince == 0L) noOutSince = now
+        val noOutput = noOutSince != 0L && now - noOutSince > 500
         val peak = stats[11] / 32768.0
         val frac = if (peak <= 0.0) 0f else ((20 * log10(peak) + 54) / 54).coerceIn(0.0, 1.0).toFloat()
         return Snap(
             st.paired, st.pcName.ifEmpty { "la PC" }, st.deviceName, st.code, st.lockedSecondsLeft,
+            st.failCount, st.failSources,
             running, receiving, frac, st.rx, st.bad, st.lost, stats[10], stats.copyOf(), st.targetFrames,
-            st.pktFrames, st.gapMaxUs, st.gapDevUs, st.recNote, st.error
+            st.pktFrames, st.gapMaxUs, st.gapDevUs, st.error, noOutput, running && st.replayBlocked
         )
     }
 
@@ -526,17 +553,17 @@ class MainActivity : Activity() {
         val name = ReceiverState.deviceName
         val bufFrames = 720
         return when (kind) {
-            "sinemparejar" -> Snap(false, "", name, "482913", 0, true, false, 0f, 0, 0, 0, 0, s, bufFrames, 480, 0, 0.0, "", null)
-            "bloqueo" -> Snap(false, "", name, "905217", 24, true, false, 0f, 0, 6, 0, 0, s, bufFrames, 480, 0, 0.0, "", null)
+            "sinemparejar" -> Snap(false, "", name, "482913", 0, 0, "", true, false, 0f, 0, 0, 0, 0, s, bufFrames, 480, 0, 0.0, null)
+            "bloqueo" -> Snap(false, "", name, "905217", 24, 5, "192.0.2.10", true, false, 0f, 0, 6, 0, 0, s, bufFrames, 480, 0, 0.0, null)
             "esperando" -> {
                 s[2] = 0; s[8] = 118
-                Snap(true, "PC-ESTUDIO", name, "", 0, true, false, 0f, 0, 0, 0, 0, s, bufFrames, 0, 0, 0.0, "", null)
+                Snap(true, "PC-ESTUDIO", name, "", 0, 0, "", true, false, 0f, 0, 0, 0, 0, s, bufFrames, 0, 0, 0.0, null)
             }
             "cortes" -> {
                 s[0] = 960; s[10] = 3; s[1] = 11
-                Snap(true, "PC-ESTUDIO", name, "", 0, true, true, animLevel(t), 18432, 4, 37, 3, s, bufFrames, 480, 4200, 910.0, "", null)
+                Snap(true, "PC-ESTUDIO", name, "", 0, 0, "", true, true, animLevel(t), 18432, 4, 37, 3, s, bufFrames, 480, 4200, 910.0, null)
             }
-            else -> Snap(true, "PC-ESTUDIO", name, "", 0, true, true, animLevel(t), 18432, 0, 3, 0, s, bufFrames, 480, 2310, 420.0, "", null)
+            else -> Snap(true, "PC-ESTUDIO", name, "", 0, 0, "", true, true, animLevel(t), 18432, 0, 3, 0, s, bufFrames, 480, 2310, 420.0, null)
         }
     }
 
@@ -550,8 +577,9 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         if (!refreshing) return
+        ui.removeCallbacks(tick) // una sola cadena aunque se llame desde un boton
         render(snapshot())
-        ui.postDelayed({ refresh() }, 80)
+        ui.postDelayed(tick, 80)
     }
 
     private fun render(sn: Snap) {
@@ -560,7 +588,7 @@ class MainActivity : Activity() {
         val s = sn.s
 
         setT(tvDevice, sn.device)
-        val bad = sn.error != null
+        val bad = sn.error != null || sn.noOutput
         setDot(dotConn, if (bad) Tk.ERR else if (sn.running) Tk.LIME else Tk.T3)
         setT(tvConn, if (bad) "Con error" else if (sn.running) "En línea" else "Servicio detenido")
 
@@ -568,14 +596,27 @@ class MainActivity : Activity() {
         pairedBox.visibility = if (sn.paired) View.VISIBLE else View.GONE
         if (!sn.paired) {
             setT(tvCode, if (sn.code.length == 6) sn.code.substring(0, 3) + " " + sn.code.substring(3) else sn.code)
-            setT(tvLock, if (sn.lock > 0) "Demasiados intentos. Esperá ${sn.lock} s: el código ya cambió." else " ")
-            tvLock.visibility = if (sn.lock > 0) View.VISIBLE else View.INVISIBLE
+            val notes = listOfNotNull(
+                if (sn.lock > 0) "Demasiados intentos. Esperá ${waitText(sn.lock)}: el código ya cambió." else null,
+                if (sn.fails > 0) "Intentos fallidos: ${n(sn.fails)}" +
+                    (if (sn.failFrom.isNotEmpty()) ", desde ${sn.failFrom}" else "") + "." else null
+            )
+            setT(tvLock, if (notes.isEmpty()) " " else notes.joinToString("\n"))
+            tvLock.visibility = if (notes.isNotEmpty()) View.VISIBLE else View.INVISIBLE
         } else {
             setT(tvPc, "Emparejado con ${sn.pc}")
-            setDot(dotLive, if (sn.receiving) Tk.LIME else Tk.T3)
-            setT(tvLive, if (!sn.running) "Servicio detenido" else if (sn.receiving) "Recibiendo audio" else "Esperando audio de la PC")
-            tvLive.setTextColor(if (sn.receiving) Tk.TXT else Tk.T2)
-            level = if (sn.receiving) maxOf(sn.frac, level - 0.07f) else maxOf(0f, level - 0.07f)
+            val sounding = sn.receiving && !sn.noOutput
+            setDot(dotLive, if (sn.noOutput) Tk.ERR else if (sn.oldAudio) Tk.AMBER else if (sounding) Tk.LIME else Tk.T3)
+            setT(tvLive, when {
+                !sn.running -> "Servicio detenido"
+                sn.noOutput -> "Sin salida de audio: reintentando"
+                sn.oldAudio -> "Audio de la PC rechazado"
+                sn.receiving -> "Recibiendo audio"
+                else -> "Esperando audio de la PC"
+            })
+            tvLive.setTextColor(if (sn.noOutput) Tk.ERR_SOFT else if (sounding) Tk.TXT else Tk.T2)
+            tvWarn.visibility = if (sn.oldAudio) View.VISIBLE else View.GONE
+            level = if (sounding) maxOf(sn.frac, level - 0.07f) else maxOf(0f, level - 0.07f)
             meter.level = level
             // colchon en uso: puede ser mayor que el pedido (minimo segun el equipo + ajuste automatico)
             setT(tvBufVal, ms(if (s.size > 13 && s[13] > 0) s[13] else sn.bufFrames.toLong()))
@@ -584,7 +625,8 @@ class MainActivity : Activity() {
         setT(sumVals[0], n(sn.rx)); setT(sumVals[1], n(sn.lost)); setT(sumVals[2], n(sn.bad)); setT(sumVals[3], n(sn.cuts))
         sumVals[3].setTextColor(if (sn.cuts > 0) Tk.AMBER else Tk.TXT)
 
-        btnForget.visibility = if (sn.paired) View.VISIBLE else View.GONE
+        // sin emparejar, "Olvidar PC" aparece si hubo intentos fallidos: es la forma de quitar el bloqueo
+        btnForget.visibility = if (sn.paired || sn.fails > 0) View.VISIBLE else View.GONE
         setT(btnService, if (sn.running) "Detener servicio" else "Iniciar servicio")
         setServiceKind(sn.running)
 
@@ -599,11 +641,12 @@ class MainActivity : Activity() {
             "UDP ${ReceiverState.AUDIO_PORT} y ${ReceiverState.CTRL_PORT}"
         )
         vals.forEachIndexed { i, v -> setT(kv[i], v) }
-        setT(tvRec, if (sn.rec.isNotEmpty()) "Grabación: ${sn.rec}" else "")
-        tvRec.visibility = if (sn.rec.isNotEmpty()) View.VISIBLE else View.GONE
-        setT(tvErr, sn.error?.let { "Error: $it" } ?: "")
-        tvErr.visibility = if (sn.error != null) View.VISIBLE else View.GONE
+        val err = sn.error ?: if (sn.noOutput) "no se pudo abrir la salida de audio; reintentando" else null
+        setT(tvErr, err?.let { "Error: $it" } ?: "")
+        tvErr.visibility = if (err != null) View.VISIBLE else View.GONE
     }
+
+    private fun waitText(s: Int) = if (s < 60) "$s s" else "${s / 60} min ${s % 60} s"
 
     /** Iniciar servicio es la unica accion primaria (pildora blanca); Detener es secundaria. */
     private var serviceKindRunning: Boolean? = null

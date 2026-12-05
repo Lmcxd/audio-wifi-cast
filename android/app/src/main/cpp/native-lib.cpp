@@ -3,20 +3,16 @@
 // Oboe los consume. Colchon (jitter buffer): la salida espera a tener `gPrefill`
 // cuadros antes de sonar y vuelve a esperarlos tras cada corte. Si el ring pasa de
 // prefill + kHeadroom se descarta el paquete (mejor perder audio que acumular demora).
-// Ademas puede grabar 60 s de lo que realmente se reproduce y un registro de paquetes
-// y callbacks, para compararlos con lo que envio la PC.
 #include <jni.h>
 #include <oboe/Oboe.h>
 #include <atomic>
-#include <cstdio>
-#include <cstdlib>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <ctime>
 #include <memory>
 #include <mutex>
 #include <thread>
-#include <string>
-#include <unistd.h>
 
 namespace {
 
@@ -24,8 +20,6 @@ constexpr int kChannels = 2;
 constexpr uint32_t kCapFrames = 1u << 14; // 16384 cuadros (potencia de 2)
 constexpr uint32_t kMask = kCapFrames - 1;
 constexpr int32_t kHeadroom = 960;
-constexpr int64_t kRecFrames = 48000LL * 62; // 62 s de salida
-constexpr int kLogCap = 40000;
 
 int16_t gRing[kCapFrames * kChannels];
 std::atomic<uint64_t> gWrite{0};
@@ -61,6 +55,15 @@ int64_t gAdaptChangedNs = 0;
 
 std::shared_ptr<oboe::AudioStream> gStream;
 std::mutex gMtx;                    // protege gStream (abrir / cerrar / reabrir / leer stats)
+std::mutex gLifeMtx;                // serializa start / stop completos
+// Supervisor: un unico hilo por sesion (entre start y stop) que abre de nuevo la salida.
+std::thread gSupervisor;
+std::mutex gSupMtx;                 // protege gNeedReopen y las esperas del supervisor
+std::condition_variable gSupCv;
+bool gNeedReopen = false;
+constexpr int kRetryMinMs = 200;
+constexpr int kRetryMaxMs = 5000;
+constexpr int64_t kStableNs = 5000000000LL; // una salida que duro esto se reabre sin espera
 std::atomic<bool> gWanted{false};   // el servicio quiere audio (entre start y stop)
 std::atomic<bool> gOpen{false};     // hay un stream abierto y sonando
 std::atomic<int32_t> gReopens{0};   // veces que se reabrio por cambio de salida (auriculares, etc.)
@@ -72,28 +75,6 @@ inline int64_t nowNs() {
     return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
 }
 
-// ---- grabacion para diagnostico ----
-struct CbEv {
-    int64_t t;
-    uint32_t avail;
-    uint16_t frames;
-    uint16_t flags; // bit0 sonando, bit1 corte (underrun), bit2 llenando colchon
-};
-struct PktEv {
-    int64_t t;
-    uint64_t tsUs;
-    uint32_t seq;
-    uint32_t fill;
-    uint8_t accepted;
-};
-std::atomic<bool> gRecActive{false};
-int16_t *gRecOut = nullptr;
-std::atomic<int64_t> gRecPos{0};
-CbEv *gCbLog = nullptr;
-std::atomic<int32_t> gCbN{0};
-PktEv *gPktLog = nullptr;
-std::atomic<int32_t> gPktN{0};
-
 class Callback : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
 public:
     // Al enchufar/desenchufar auriculares (u otro cambio de salida) Android desconecta el stream:
@@ -101,17 +82,11 @@ public:
     void onErrorAfterClose(oboe::AudioStream *, oboe::Result) override {
         if (!gWanted.load()) return;
         gOpen.store(false);
-        std::thread([] {
-            for (int i = 0; i < 25 && gWanted.load(); i++) {
-                {
-                    std::lock_guard<std::mutex> lk(gMtx);
-                    if (!gWanted.load()) return;
-                    gStream.reset();
-                    if (openLocked()) { gReopens.fetch_add(1); return; }
-                }
-                usleep(200000);
-            }
-        }).detach();
+        {
+            std::lock_guard<std::mutex> lk(gSupMtx);
+            gNeedReopen = true;
+        }
+        gSupCv.notify_all();
     }
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream *, void *audioData,
@@ -186,19 +161,6 @@ public:
             if (pk > gPeak.load(std::memory_order_relaxed)) gPeak.store(pk, std::memory_order_relaxed);
         }
 
-        if (gRecActive.load(std::memory_order_acquire) && gRecOut) {
-            int64_t pos = gRecPos.load(std::memory_order_relaxed);
-            if (pos + numFrames <= kRecFrames) {
-                std::memcpy(gRecOut + pos * kChannels, out, sizeof(int16_t) * kChannels * numFrames);
-                gRecPos.store(pos + numFrames, std::memory_order_relaxed);
-            }
-            int32_t k = gCbN.load(std::memory_order_relaxed);
-            if (k < kLogCap && gCbLog) {
-                gCbLog[k] = CbEv{nowNs(), static_cast<uint32_t>(avail),
-                                 static_cast<uint16_t>(numFrames), fl};
-                gCbN.store(k + 1, std::memory_order_release);
-            }
-        }
         return oboe::DataCallbackResult::Continue;
     }
 };
@@ -235,8 +197,54 @@ bool openLocked() {
         gStream->setBufferSizeInFrames(fast ? burst : burst * 3);
     }
     res = gStream->requestStart();
-    gOpen.store(res == oboe::Result::OK);
-    return res == oboe::Result::OK;
+    if (res != oboe::Result::OK) { // abierto pero sin arrancar quedaria mudo: se descarta
+        gStream->close();
+        gStream.reset();
+        gOpen.store(false);
+        return false;
+    }
+    gOpen.store(true);
+    return true;
+}
+
+void closeLocked() { // exige tener gMtx
+    gOpen.store(false);
+    if (gStream) {
+        gStream->stop();
+        gStream->close();
+        gStream.reset();
+    }
+}
+
+// Espera pedidos de reapertura (salida desconectada o que no abrio) y reintenta con espera
+// creciente mientras gWanted sea true. stop() lo despierta y lo espera (join).
+void supervisorLoop(bool openedOk) {
+    int delayMs = openedOk ? 0 : kRetryMinMs;
+    int64_t openedNs = openedOk ? nowNs() : 0;
+    std::unique_lock<std::mutex> sup(gSupMtx);
+    for (;;) {
+        gSupCv.wait(sup, [] { return gNeedReopen || !gWanted.load(); });
+        if (!gWanted.load()) return;
+        if (openedNs != 0 && nowNs() - openedNs > kStableNs) delayMs = 0;
+        if (delayMs > 0 &&
+            gSupCv.wait_for(sup, std::chrono::milliseconds(delayMs), [] { return !gWanted.load(); }))
+            return;
+        delayMs = delayMs == 0 ? kRetryMinMs : (delayMs * 2 > kRetryMaxMs ? kRetryMaxMs : delayMs * 2);
+        gNeedReopen = false; // antes de abrir: un error durante la apertura vuelve a pedirlo
+        sup.unlock();
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lk(gMtx);
+            if (gWanted.load()) {
+                closeLocked();
+                ok = openLocked();
+            }
+        }
+        sup.lock();
+        openedNs = ok ? nowNs() : 0;
+        if (ok) gReopens.fetch_add(1);
+        else gNeedReopen = true;
+    }
 }
 
 
@@ -246,9 +254,14 @@ extern "C" {
 
 JNIEXPORT jboolean JNICALL
 Java_app_audiowificast_receiver_NativeAudio_start(JNIEnv *, jobject) {
-    std::lock_guard<std::mutex> lk(gMtx);
-    if (gStream) return JNI_TRUE;
-    gWanted.store(true);
+    std::lock_guard<std::mutex> life(gLifeMtx);
+    if (gWanted.load()) return gOpen.load() ? JNI_TRUE : JNI_FALSE;
+    std::unique_lock<std::mutex> lk(gMtx);
+    {
+        std::lock_guard<std::mutex> sup(gSupMtx);
+        gNeedReopen = false;
+        gWanted.store(true);
+    }
     gReopens = 0;
     gWrite = 0;
     gRead = 0;
@@ -263,20 +276,33 @@ Java_app_audiowificast_receiver_NativeAudio_start(JNIEnv *, jobject) {
     gFadeIn = true;
     gCallback = std::make_shared<Callback>();
 
-    return openLocked() ? JNI_TRUE : JNI_FALSE;
+    const bool ok = openLocked();
+    lk.unlock();
+    if (!ok) {
+        std::lock_guard<std::mutex> sup(gSupMtx);
+        gNeedReopen = true;
+    }
+    gSupervisor = std::thread(supervisorLoop, ok);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_app_audiowificast_receiver_NativeAudio_stop(JNIEnv *, jobject) {
-    gWanted.store(false);
-    gOpen.store(false);
-    std::lock_guard<std::mutex> lk(gMtx);
-    if (gStream) {
-        gStream->stop();
-        gStream->close();
-        gStream.reset();
+    std::lock_guard<std::mutex> life(gLifeMtx);
+    {
+        std::lock_guard<std::mutex> sup(gSupMtx);
+        gWanted.store(false);
     }
+    gSupCv.notify_all();
+    if (gSupervisor.joinable()) gSupervisor.join();
+    std::lock_guard<std::mutex> lk(gMtx);
+    closeLocked();
     gCallback.reset();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_app_audiowificast_receiver_NativeAudio_isOpen(JNIEnv *, jobject) {
+    return gOpen.load() ? JNI_TRUE : JNI_FALSE;
 }
 
 // `frames` = colchon (prefill) en cuadros.
@@ -288,7 +314,7 @@ Java_app_audiowificast_receiver_NativeAudio_setTargetFrames(JNIEnv *, jobject, j
 // Devuelve 1 si el paquete entro al ring, 0 si se descarto.
 JNIEXPORT jint JNICALL
 Java_app_audiowificast_receiver_NativeAudio_write(JNIEnv *env, jobject, jshortArray arr,
-                                                     jint frames, jint seq, jlong tsUs) {
+                                                     jint frames, jint /*seq*/, jlong /*tsUs*/) {
     if (!gOpen.load() || frames <= 0 || frames > 2048) return 0;
     int16_t tmp[2048 * kChannels];
     env->GetShortArrayRegion(arr, 0, frames * kChannels, tmp);
@@ -298,15 +324,6 @@ Java_app_audiowificast_receiver_NativeAudio_write(JNIEnv *env, jobject, jshortAr
     uint64_t fill = w - r;
     bool accepted = fill + static_cast<uint64_t>(frames) <=
                     static_cast<uint64_t>(capFrames());
-
-    if (gRecActive.load(std::memory_order_acquire) && gPktLog) {
-        int32_t k = gPktN.load(std::memory_order_relaxed);
-        if (k < kLogCap) {
-            gPktLog[k] = PktEv{nowNs(), static_cast<uint64_t>(tsUs), static_cast<uint32_t>(seq),
-                               static_cast<uint32_t>(fill), static_cast<uint8_t>(accepted ? 1 : 0)};
-            gPktN.store(k + 1, std::memory_order_release);
-        }
-    }
 
     if (!accepted) {
         gDroppedPackets.fetch_add(1, std::memory_order_relaxed);
@@ -355,61 +372,6 @@ Java_app_audiowificast_receiver_NativeAudio_getStats(JNIEnv *env, jobject, jlong
     v[15] = gAdapt.load();
     if (len >= 12) v[11] = gPeak.exchange(0, std::memory_order_relaxed);
     env->SetLongArrayRegion(out, 0, len < 16 ? len : 16, v);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_app_audiowificast_receiver_NativeAudio_startRec(JNIEnv *, jobject) {
-    gRecActive.store(false);
-    usleep(30000);
-    std::free(gRecOut);
-    std::free(gCbLog);
-    std::free(gPktLog);
-    gRecOut = static_cast<int16_t *>(std::calloc(kRecFrames * kChannels, sizeof(int16_t)));
-    gCbLog = static_cast<CbEv *>(std::calloc(kLogCap, sizeof(CbEv)));
-    gPktLog = static_cast<PktEv *>(std::calloc(kLogCap, sizeof(PktEv)));
-    if (!gRecOut || !gCbLog || !gPktLog) return JNI_FALSE;
-    gRecPos = 0;
-    gCbN = 0;
-    gPktN = 0;
-    gRecActive.store(true, std::memory_order_release);
-    return JNI_TRUE;
-}
-
-// Termina la grabacion y guarda out.pcm (s16le estereo 48 kHz), cb.csv y pkt.csv en `dir`.
-// Devuelve los cuadros de audio grabados.
-JNIEXPORT jint JNICALL
-Java_app_audiowificast_receiver_NativeAudio_stopRec(JNIEnv *env, jobject, jstring dir) {
-    gRecActive.store(false, std::memory_order_release);
-    usleep(50000);
-    if (!gRecOut) return 0;
-    const char *d = env->GetStringUTFChars(dir, nullptr);
-    std::string base(d);
-    env->ReleaseStringUTFChars(dir, d);
-
-    int64_t frames = gRecPos.load();
-    if (FILE *f = std::fopen((base + "/out.pcm").c_str(), "wb")) {
-        std::fwrite(gRecOut, sizeof(int16_t) * kChannels, static_cast<size_t>(frames), f);
-        std::fclose(f);
-    }
-    if (FILE *f = std::fopen((base + "/cb.csv").c_str(), "w")) {
-        std::fprintf(f, "t_ns,avail,frames,flags\n");
-        int32_t n = gCbN.load();
-        for (int32_t i = 0; i < n; i++)
-            std::fprintf(f, "%lld,%u,%u,%u\n", static_cast<long long>(gCbLog[i].t), gCbLog[i].avail,
-                         gCbLog[i].frames, gCbLog[i].flags);
-        std::fclose(f);
-    }
-    if (FILE *f = std::fopen((base + "/pkt.csv").c_str(), "w")) {
-        std::fprintf(f, "seq,t_ns,ts_us,fill,accepted\n");
-        int32_t n = gPktN.load();
-        for (int32_t i = 0; i < n; i++)
-            std::fprintf(f, "%u,%lld,%llu,%u,%u\n", gPktLog[i].seq,
-                         static_cast<long long>(gPktLog[i].t),
-                         static_cast<unsigned long long>(gPktLog[i].tsUs), gPktLog[i].fill,
-                         gPktLog[i].accepted);
-        std::fclose(f);
-    }
-    return static_cast<jint>(frames);
 }
 
 } // extern "C"

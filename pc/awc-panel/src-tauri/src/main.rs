@@ -4,8 +4,9 @@
 //! Columnas = celulares, tarjetas = apps con audio y entradas de audio (microfonos, linea). Arrastrar una tarjeta a una columna crea
 //! la ruta app -> celular; cada ruta tiene su volumen. El motor (`awc-core`) hace el resto.
 
-use awc_core::discovery::{self, Discovery, BEACON_PORT};
-use awc_core::store::{PairedDevice, Store};
+use awc_core::discovery::{self, Discovery, AUDIO_PORT, BEACON_PORT, CTRL_PORT};
+use awc_core::store::{write_atomic, PairedDevice, Store};
+use awc_core::verify::{LinkStatus, Verifier};
 use awc_core::{list_audio_apps, list_inputs, proto, AppInfo, InputInfo, DestSpec, Engine, RouteSpec, SourceSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -28,8 +29,12 @@ struct Hub {
     engine: Engine,
     disc: Option<Discovery>,
     disc_error: Option<String>,
+    /// direcciones verificadas de los celulares emparejados: solo a esas se manda audio
+    verifier: Verifier,
     store: Mutex<Store>,
     store_path: PathBuf,
+    /// aviso si el almacen no se pudo leer o guardar al arrancar
+    store_warning: Option<String>,
     routes: Mutex<Vec<Route>>,
     routes_path: PathBuf,
     apps: Mutex<Vec<AppInfo>>,
@@ -44,21 +49,31 @@ impl Hub {
         let store_path = Store::default_path();
         let routes_path = store_path.with_file_name("routes.json");
         let store = Store::load(&store_path);
-        let _ = store.save(&store_path); // fija la identidad de esta PC
+        let store_warning = match &store.load_warning {
+            // archivo ilegible: no se reescribe solo; recien al emparejar de nuevo
+            Some(w) => Some(w.clone()),
+            // fija la identidad de esta PC
+            None => store.save(&store_path).err().map(|e| format!("no se pudo guardar {}: {e}", store_path.display())),
+        };
         let routes: Vec<Route> = std::fs::read_to_string(&routes_path)
             .ok()
             .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default();
         let (disc, disc_error) = match Discovery::start(BEACON_PORT) {
-            Ok(d) => (Some(d), None),
+            Ok(d) => {
+                d.set_known(store.devices.keys().cloned());
+                (Some(d), None)
+            }
             Err(e) => (None, Some(format!("no se pudo escuchar el puerto UDP {BEACON_PORT}: {e}"))),
         };
         Hub {
             engine: Engine::new(),
             disc,
             disc_error,
+            verifier: Verifier::new(&store.pc_id),
             store: Mutex::new(store),
             store_path,
+            store_warning,
             routes: Mutex::new(routes),
             routes_path,
             apps: Mutex::new(Vec::new()),
@@ -69,10 +84,9 @@ impl Hub {
 
     fn save_routes(&self) {
         let r = self.routes.lock().unwrap().clone();
-        if let Some(dir) = self.routes_path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        if let Err(e) = write_atomic(&self.routes_path, serde_json::to_string_pretty(&r).unwrap().as_bytes()) {
+            eprintln!("no se pudieron guardar las rutas: {e}");
         }
-        let _ = std::fs::write(&self.routes_path, serde_json::to_string_pretty(&r).unwrap());
     }
 }
 
@@ -86,6 +100,9 @@ fn sync(h: &Hub) {
     *h.inputs.lock().unwrap() = inputs.clone();
     let store = h.store.lock().unwrap().clone();
     let routes = h.routes.lock().unwrap().clone();
+    if let Some(d) = &h.disc {
+        d.set_known(store.devices.keys().cloned());
+    }
     let devs = h.disc.as_ref().map(|d| d.devices()).unwrap_or_default();
 
     let mut names: Vec<String> = routes.iter().map(|r| r.source.clone()).collect();
@@ -110,15 +127,21 @@ fn sync(h: &Hub) {
     }
     h.engine.set_sources(&srcs);
 
+    // desafiar las direcciones de los emparejados (en segundo plano: no frena este hilo)
+    h.verifier.retain(|id| store.devices.contains_key(id));
+    for id in store.devices.keys() {
+        let Some(key) = store.key_of(id) else { continue };
+        let addrs = devs.iter().find(|d| &d.id == id).map(|d| d.addrs.as_slice()).unwrap_or_default();
+        h.verifier.poll_heard(id, &key, addrs);
+    }
+
     let mut dev_ids: Vec<String> = routes.iter().map(|r| r.device.clone()).collect();
     dev_ids.sort();
     dev_ids.dedup();
     let mut dests = Vec::new();
     for id in &dev_ids {
-        let (Some(key), Some(info)) = (store.key_of(id), devs.iter().find(|d| &d.id == id)) else { continue };
-        if info.online && info.paired_pc == store.pc_id {
-            dests.push(DestSpec { name: id.clone(), addr: format!("{}:{}", info.ip, info.audio_port), key: Some(key) });
-        }
+        let (Some(key), LinkStatus::Verified(ip)) = (store.key_of(id), h.verifier.status(id)) else { continue };
+        dests.push(DestSpec { name: id.clone(), addr: format!("{ip}:{AUDIO_PORT}"), key: Some(key) });
     }
     let _ = h.engine.set_dests(&dests);
 
@@ -152,12 +175,21 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
     let mut devices = Vec::new();
     for i in &seen {
         let has_key = store.devices.contains_key(&i.id);
-        let state = if !i.online {
+        let link = if has_key { hub.verifier.status(&i.id) } else { LinkStatus::Unverified };
+        let verified_ip = match &link {
+            LinkStatus::Verified(ip) => Some(ip.clone()),
+            _ => None,
+        };
+        // un anuncio falso no alcanza para tapar a otra direccion que dice estar emparejada
+        let claims_us = i.addrs.iter().any(|a| a.paired_pc == store.pc_id);
+        let state = if verified_ip.is_some() {
+            "paired"
+        } else if !i.online {
             if has_key { "offline" } else { "gone" }
+        } else if has_key && claims_us {
+            "paired"
         } else if i.paired_pc.is_empty() {
             "unpaired"
-        } else if i.paired_pc == store.pc_id && has_key {
-            "paired"
         } else if i.paired_pc == store.pc_id {
             "nokey"
         } else {
@@ -166,11 +198,26 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
         if state == "gone" {
             continue; // celular no emparejado que dejo de anunciar: se oculta
         }
-        devices.push(json!({"id": i.id, "name": i.name, "ip": i.ip, "online": i.online, "state": state}));
+        // "link": si ya se puede mandar audio (solo para los emparejados)
+        let link = (state == "paired").then(|| match link {
+            LinkStatus::Verified(_) => "verified",
+            LinkStatus::Verifying => "verifying",
+            LinkStatus::Unverified => "unverified",
+        });
+        let online = i.online || verified_ip.is_some();
+        let ip = verified_ip.unwrap_or_else(|| i.ip.clone());
+        devices.push(json!({"id": i.id, "name": i.name, "ip": ip, "online": online, "state": state, "link": link}));
     }
     for (id, d) in &store.devices {
         if !seen.iter().any(|i| &i.id == id) {
-            devices.push(json!({"id": id, "name": d.name, "ip": d.last_ip, "online": false, "state": "offline"}));
+            // sin anuncios hace rato (la red puede filtrar la difusion) pero contestando el desafio:
+            // se le sigue mandando audio, asi que no puede figurar sin conexion
+            devices.push(match hub.verifier.status(id) {
+                LinkStatus::Verified(ip) => {
+                    json!({"id": id, "name": d.name, "ip": ip, "online": true, "state": "paired", "link": "verified"})
+                }
+                _ => json!({"id": id, "name": d.name, "ip": d.last_ip, "online": false, "state": "offline"}),
+            });
         }
     }
 
@@ -199,9 +246,23 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
         .iter()
         .map(|r| {
             let st = stats.routes.iter().find(|x| x.source.eq_ignore_ascii_case(&r.source) && x.dest == r.device);
+            let capture = stats.sources.iter().find(|x| x.name.eq_ignore_ascii_case(&r.source)).map(|x| {
+                if x.failed {
+                    "failed"
+                } else if x.partial {
+                    "partial"
+                } else if x.running {
+                    "ok"
+                } else {
+                    "starting"
+                }
+            });
             json!({
                 "source": r.source, "device": r.device, "gain": r.gain,
-                "live": st.is_some(),
+                // estado de la captura de la fuente; null si el motor no la esta capturando
+                "capture": capture,
+                // mandando audio de verdad: hay ruta en el motor y la captura anda
+                "live": st.is_some() && matches!(capture, Some("ok") | Some("partial")),
                 "underruns": st.map(|s| s.underruns).unwrap_or(0),
                 "level": peaks.get(&r.source).copied().unwrap_or(0.0),
             })
@@ -211,6 +272,7 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
     json!({
         "pc": {"id": store.pc_id, "name": store.pc_name},
         "discovery_error": hub.disc_error,
+        "store_warning": hub.store_warning,
         "apps": app_list,
         "devices": devices,
         "routes": route_list,
@@ -258,31 +320,46 @@ async fn pair_device(hub: State<'_, Arc<Hub>>, id: String, code: String) -> Resu
             id.clone(),
             PairedDevice { name: info.name.clone(), key: proto::to_hex(&key), last_ip: info.ip.clone() },
         );
-        let _ = s.save(&hub.store_path);
+        if let Err(e) = s.save(&hub.store_path) {
+            return Ok(format!("Emparejado con {}, pero no se pudo guardar: {e}", info.name));
+        }
     }
     Ok(format!("Emparejado con {}", info.name))
 }
 
-/// Pide al celular que olvide esta PC (si esta en linea) y borra su clave y sus rutas.
+/// Pide al celular que olvide esta PC y borra su clave y sus rutas. Se borra siempre; si el
+/// celular no confirmo, devuelve un aviso para mostrar.
 #[tauri::command]
-async fn forget_device(hub: State<'_, Arc<Hub>>, id: String) -> Result<(), String> {
+async fn forget_device(hub: State<'_, Arc<Hub>>, id: String) -> Result<Option<String>, String> {
     let (key, pc_id, last_ip) = {
         let s = hub.store.lock().unwrap();
         (s.key_of(&id), s.pc_id.clone(), s.devices.get(&id).map(|d| d.last_ip.clone()))
     };
-    if let (Some(k), Some(ip)) = (key, last_ip) {
-        let ip = hub.disc.as_ref().and_then(|d| d.find(&id)).map(|i| i.ip).unwrap_or(ip);
-        let _ = discovery::unpair(&ip, 5006, &k, &pc_id);
-    }
+    let told = match (key, last_ip) {
+        (Some(k), Some(ip)) => {
+            // la direccion verificada tiene prioridad sobre lo que digan los anuncios
+            let (ip, port) = match hub.verifier.status(&id) {
+                LinkStatus::Verified(v) => (v, CTRL_PORT),
+                _ => hub.disc.as_ref().and_then(|d| d.find(&id)).map(|i| (i.ip, i.ctrl_port)).unwrap_or((ip, CTRL_PORT)),
+            };
+            discovery::unpair(&ip, port, &k, &pc_id)
+        }
+        _ => Err("falta la clave en esta PC".to_string()),
+    };
+    let mut aviso = told.err().map(|e| {
+        format!("Borrado de esta PC, pero el celular no confirmo ({e}). Si sigue emparejado, toca \"Olvidar PC\" en el celular.")
+    });
     {
         let mut s = hub.store.lock().unwrap();
         s.devices.remove(&id);
-        let _ = s.save(&hub.store_path);
+        if let Err(e) = s.save(&hub.store_path) {
+            aviso = Some(format!("No se pudo guardar el almacen: {e}"));
+        }
     }
     hub.routes.lock().unwrap().retain(|x| x.device != id);
     hub.save_routes();
     sync(&hub);
-    Ok(())
+    Ok(aviso)
 }
 
 fn main() {

@@ -42,17 +42,35 @@ class Store(ctx: Context) {
         get() = p.getInt("prefill", 720)
         set(v) { p.edit().putInt("prefill", v).apply() }
 
+    // --- bloqueo por intentos fallidos (ver PairLock) ---
+    val lockFails: Int get() = p.getInt("lock_fails", 0)
+    val lockRounds: Int get() = p.getInt("lock_rounds", 0)
+    /** Fin del bloqueo en reloj de pared (ms): sobrevive a reinicios del celular. */
+    val lockEnd: Long get() = p.getLong("lock_end", 0L)
+    val lockSources: List<String> get() = (p.getString("lock_ips", "") ?: "").split(',').filter { it.isNotEmpty() }
+
+    fun saveLock(fails: Int, rounds: Int, endWallMs: Long, sources: List<String>) {
+        p.edit().putInt("lock_fails", fails).putInt("lock_rounds", rounds).putLong("lock_end", endWallMs)
+            .putString("lock_ips", sources.joinToString(",")).apply()
+    }
+
     fun newCode(): String {
         val c = "%06d".format(rnd.nextInt(1_000_000))
         code = c
         return c
     }
 
+    /** Maximo ts_us de audio aceptado con la clave actual (ver ReplayGuard). */
+    var replayMax: Long
+        get() = p.getLong("ts_max", 0L)
+        set(v) { p.edit().putLong("ts_max", v).apply() }
+
     fun savePairing(pcId: String, pcName: String, key: ByteArray) {
-        p.edit().putString("pc_id", pcId).putString("pc_name", pcName).putString("K", Crypto.hex(key)).commit()
+        p.edit().putString("pc_id", pcId).putString("pc_name", pcName).putString("K", Crypto.hex(key))
+            .remove("ts_max").commit()
     }
 
     fun clearPairing() {
-        p.edit().remove("pc_id").remove("pc_name").remove("K").commit()
+        p.edit().remove("pc_id").remove("pc_name").remove("K").remove("ts_max").commit()
     }
 }

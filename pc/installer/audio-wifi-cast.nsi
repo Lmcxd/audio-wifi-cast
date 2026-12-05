@@ -1,13 +1,13 @@
 ; Instalador de Audio WiFi Cast (NSIS 3). Compilar con build-installer.ps1.
 ; Instala para todos los usuarios (pide permisos de administrador), crea accesos directos,
-; la regla de entrada del Firewall de Windows (UDP, redes privadas y de dominio, solo para este
-; programa) y un desinstalador que la borra.
+; la regla de entrada del Firewall de Windows (UDP 5003 desde la subred local, redes privadas y de
+; dominio, solo para este programa) y un desinstalador que la borra.
 Unicode true
 !define NOMBRE "Audio WiFi Cast"
 !define EXE "awc-panel.exe"
 !define REGUN "Software\Microsoft\Windows\CurrentVersion\Uninstall\AudioWiFiCast"
 !ifndef VERSION
-  !define VERSION "0.1.0"
+  !define VERSION "0.2.0"
 !endif
 !ifndef EXE_ORIGEN
   !define EXE_ORIGEN "..\target\release\awc-panel.exe"
@@ -33,7 +33,9 @@ VIAddVersionKey /LANG=3082 "LegalCopyright" "audio-wifi-cast contributors"
 !define MUI_ICON "..\awc-panel\src-tauri\icons\icon.ico"
 !define MUI_UNICON "..\awc-panel\src-tauri\icons\icon.ico"
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
+; el panel se abre a traves del Explorador para que NO herede los permisos de administrador
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_FUNCTION AbrirSinElevacion
 !define MUI_FINISHPAGE_RUN_TEXT "Abrir ${NOMBRE} ahora"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -52,17 +54,24 @@ Function .onInit
   SetRegView 64
 FunctionEnd
 
+; el Explorador ya corre como el usuario normal: lo que abre no queda elevado
+Function AbrirSinElevacion
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${EXE}"'
+FunctionEnd
+
 Section "Instalar"
   SetRegView 64
   SetShellVarContext all
   SetOutPath "$INSTDIR"
 
   ; si el programa esta abierto (reinstalacion o actualizacion), se cierra
-  nsExec::Exec 'taskkill /IM ${EXE} /F'
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM ${EXE} /F'
   Pop $0
   Sleep 400
 
   File "${EXE_ORIGEN}"
+  File "..\..\LICENSE"
+  File "..\..\THIRD-PARTY-NOTICES.md"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\${NOMBRE}"
@@ -70,10 +79,12 @@ Section "Instalar"
   CreateShortcut "$SMPROGRAMS\${NOMBRE}\Desinstalar ${NOMBRE}.lnk" "$INSTDIR\Uninstall.exe"
   CreateShortcut "$DESKTOP\${NOMBRE}.lnk" "$INSTDIR\${EXE}"
 
-  ; Firewall: que los celulares (anuncios UDP 5003) se vean sin avisos
-  nsExec::Exec 'netsh advfirewall firewall delete rule name="${NOMBRE} (celulares)"'
+  ; Firewall: que los celulares (anuncios UDP 5003) se vean sin avisos. Solo se abre ese puerto y
+  ; solo desde la subred local. Las respuestas de control (emparejar, olvidar, info) llegan a un
+  ; puerto efimero, pero contestan a un envio unicast de la PC y el Firewall (con estado) las admite.
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${NOMBRE} (celulares)"'
   Pop $0
-  nsExec::Exec 'netsh advfirewall firewall add rule name="${NOMBRE} (celulares)" dir=in action=allow program="$INSTDIR\${EXE}" enable=yes profile=private,domain protocol=UDP'
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${NOMBRE} (celulares)" dir=in action=allow program="$INSTDIR\${EXE}" enable=yes profile=private,domain protocol=UDP localport=5003 remoteip=localsubnet'
   Pop $0
 
   WriteRegStr HKLM "Software\AudioWiFiCast" "InstallDir" "$INSTDIR"
@@ -90,12 +101,14 @@ SectionEnd
 Section "Uninstall"
   SetRegView 64
   SetShellVarContext all
-  nsExec::Exec 'taskkill /IM ${EXE} /F'
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM ${EXE} /F'
   Pop $0
   Sleep 400
-  nsExec::Exec 'netsh advfirewall firewall delete rule name="${NOMBRE} (celulares)"'
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${NOMBRE} (celulares)"'
   Pop $0
   Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\THIRD-PARTY-NOTICES.md"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$DESKTOP\${NOMBRE}.lnk"

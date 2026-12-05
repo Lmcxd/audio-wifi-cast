@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use windows::core::{implement, IUnknown, Interface, Ref, Result, HRESULT, PCWSTR};
+use windows::core::{implement, Error, IUnknown, Interface, Ref, Result, HRESULT, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
@@ -15,7 +15,7 @@ use windows::Win32::Media::Audio::{
     AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
-use windows::Win32::Foundation::{HANDLE, S_OK};
+use windows::Win32::Foundation::{CloseHandle, ERROR_TIMEOUT, HANDLE, S_OK, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Media::Audio::{
     ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
     IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl,
@@ -48,6 +48,16 @@ pub struct CaptureHandle {
 }
 
 impl CaptureHandle {
+    /// Pide al hilo que termine, sin esperarlo.
+    pub fn signal_stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// El hilo de captura ya termino (error o panico, si nadie pidio detenerlo).
+    pub fn is_finished(&self) -> bool {
+        self.join.as_ref().map_or(true, |j| j.is_finished())
+    }
+
     pub fn stop(mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(j) = self.join.take() {
@@ -128,14 +138,26 @@ fn activate_input(id: &str) -> Result<IAudioClient> {
     unsafe { dev.Activate::<IAudioClient>(CLSCTX_ALL, None) }
 }
 
+/// Evento de Windows que se cierra solo.
+struct Event(HANDLE);
+
+impl Drop for Event {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct Handler {
-    event: HANDLE,
+    /// compartido: si la espera vence, el aviso tardio no debe caer en un handle ya cerrado
+    event: Arc<Event>,
 }
 
 impl IActivateAudioInterfaceCompletionHandler_Impl for Handler_Impl {
     fn ActivateCompleted(&self, _op: Ref<'_, IActivateAudioInterfaceAsyncOperation>) -> Result<()> {
-        unsafe { SetEvent(self.event)? };
+        unsafe { SetEvent(self.event.0)? };
         Ok(())
     }
 }
@@ -167,8 +189,8 @@ fn activate_process_loopback(pid: u32) -> Result<IAudioClient> {
             }),
         },
     });
-    let event = unsafe { CreateEventW(None, true, false, None)? };
-    let handler: IActivateAudioInterfaceCompletionHandler = Handler { event }.into();
+    let event = Arc::new(Event(unsafe { CreateEventW(None, true, false, None)? }));
+    let handler: IActivateAudioInterfaceCompletionHandler = Handler { event: event.clone() }.into();
     let op = unsafe {
         ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
@@ -177,21 +199,31 @@ fn activate_process_loopback(pid: u32) -> Result<IAudioClient> {
             &handler,
         )?
     };
-    unsafe { WaitForSingleObject(event, 5000) };
+    let wait = unsafe { WaitForSingleObject(event.0, 5000) };
+    if wait == WAIT_TIMEOUT {
+        return Err(Error::new(
+            HRESULT::from_win32(ERROR_TIMEOUT.0),
+            "Windows no completo la activacion del loopback en 5 s",
+        ));
+    }
+    if wait != WAIT_OBJECT_0 {
+        return Err(Error::from_win32());
+    }
     let mut hr = HRESULT(0);
     let mut unk: Option<IUnknown> = None;
     unsafe { op.GetActivateResult(&mut hr, &mut unk)? };
     if hr != S_OK {
         return Err(hr.into());
     }
-    unk.unwrap().cast::<IAudioClient>()
+    unk.ok_or_else(|| Error::new(HRESULT(0x8000_4005u32 as i32), "la activacion no devolvio un cliente de audio"))?
+        .cast::<IAudioClient>()
 }
 
 fn capture_loop(
     target: Target,
     sinks: Arc<Mutex<Vec<Arc<RouteBuf>>>>,
     stats: Arc<SourceStats>,
-    rec: Option<WavOut>,
+    rec_path: Option<String>,
     stop: Arc<AtomicBool>,
 ) -> Result<()> {
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
@@ -220,7 +252,8 @@ fn capture_loop(
     unsafe { client.Start()? };
     stats.running.store(true, Ordering::Relaxed);
 
-    let mut rec = rec;
+    // la grabacion se abre recien ahora: una captura que no arranca no pisa un archivo anterior
+    let mut rec = rec_path.and_then(WavOut::start);
     let mut pcm: Vec<i16> = Vec::with_capacity(4096);
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(1));
@@ -257,9 +290,6 @@ fn capture_loop(
         }
     }
     unsafe { client.Stop()? };
-    if let Some(w) = rec.take() {
-        w.finish();
-    }
     Ok(())
 }
 
@@ -277,8 +307,7 @@ pub fn spawn_capture(
     let join = std::thread::Builder::new()
         .name(format!("awc-cap-{name}"))
         .spawn(move || {
-            let rec = rec_path.and_then(|p| WavOut::create(&p).ok());
-            if let Err(e) = capture_loop(target.clone(), sinks, stats.clone(), rec, st) {
+            if let Err(e) = capture_loop(target.clone(), sinks, stats.clone(), rec_path, st) {
                 eprintln!("[captura {name} {target:?}] error: {e}");
                 stats.failed.store(true, Ordering::Relaxed);
             }
