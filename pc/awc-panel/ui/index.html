@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio WiFi Cast</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side" aria-label="Fuentes de audio">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="16" rx="1"/><rect x="17" y="9" width="4" height="12" rx="1"/>
+      </svg>
+      <span class="brand-name">Audio WiFi Cast</span>
+    </div>
+    <div class="group-label">Apps con audio</div>
+    <div id="source-list" class="source-list"></div>
+    <div class="group-label group-inputs">Entradas de audio</div>
+    <div id="input-list" class="source-list"></div>
+    <p class="side-hint">Arrastrá una app o una entrada a la columna de un celular para que la escuche.</p>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <div class="titles">
+        <h1>Rutas de audio</h1>
+        <p id="finding" class="finding"></p>
+      </div>
+      <div class="switch">
+        <span class="switch-divider" aria-hidden="true"></span>
+        <div class="switch-pc">
+          <span class="switch-label">Esta PC</span>
+          <span id="pcname" class="switch-name"></span>
+        </div>
+      </div>
+    </header>
+
+    <main class="canvas">
+      <div id="banner" class="notice" role="alert" hidden></div>
+      <section id="kpis" class="kpis" aria-label="Resumen"></section>
+      <h2 class="sec">Celulares y tablets</h2>
+      <section id="devices" class="board" aria-label="Celulares y tablets"></section>
+      <h2 class="sec sec-routes">Estado de las rutas</h2>
+      <section id="routes-table" class="tbl-wrap" aria-label="Estado de las rutas"></section>
+      <div id="empty" class="empty-slot" hidden>
+        <p>No hay celulares a la vista.</p>
+        <p class="small">Abrí <b>AWC Receptor</b> en el celular o la tablet, con la misma WiFi que esta PC. Si no aparece, permití esta app en el Firewall de Windows (redes privadas).</p>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

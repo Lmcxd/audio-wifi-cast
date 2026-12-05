@@ -1,0 +1,27 @@
+# compilacion
+target/
+dist/
+build/
+.gradle/
+.kotlin/
+.cxx/
+node_modules/
+__pycache__/
+pc/awc-panel/src-tauri/gen/
+
+# secretos y datos locales
+keystore/
+keystore.properties
+local.properties
+*.jks
+*.keystore
+*.apk
+.env
+devices.json
+routes.json
+
+# grabaciones y capturas de diagnostico
+recordings/
+*.wav
+*.pcm
+branding/out/
