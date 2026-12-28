@@ -1,26 +1,26 @@
-//! awc-cli: herramienta de consola para probar el motor.
+//! awc-cli: console tool for testing the engine.
 //!
-//!   awc-cli list                               apps con audio
-//!   awc-cli inputs                             entradas de audio (microfonos, linea, placas USB)
-//!   awc-cli mute <app> on|off                  silenciar/reactivar una app en la PC
-//!   awc-cli discover [--secs N]                celulares que anuncian (puerto 5003)
-//!   awc-cli pair <id|ip> <codigo>              emparejar con el codigo que muestra el celular
-//!   awc-cli unpair <id>                        olvidar un celular emparejado
-//!   awc-cli devices                            celulares emparejados guardados
-//!   awc-cli info <ip>                          estado del celular (control 5006)
+//!   awc-cli list                               apps with audio
+//!   awc-cli inputs                             audio inputs (microphones, line-in, USB cards)
+//!   awc-cli mute <app> on|off                  mute/unmute an app on the PC
+//!   awc-cli discover [--secs N]                phones that announce themselves (port 5003)
+//!   awc-cli pair <id|ip> <code>                pair using the code shown on the phone
+//!   awc-cli unpair <id>                        forget a paired phone
+//!   awc-cli devices                            saved paired phones
+//!   awc-cli info <ip>                          phone status (control 5006)
 //!   awc-cli run <config.json> [--secs N] [--rec-dir DIR]
 //!
-//! Config (se recarga sola al guardar el archivo):
+//! Config (reloaded automatically when the file is saved):
 //! {
-//!   "sources": { "musica": {"match": "Reproductor"}, "tono": {"pid": 1234},
-//!                "voz": {"input": "Microfono"} },        // entrada: parte del nombre, id o "default"
+//!   "sources": { "music": {"match": "Player"}, "tone": {"pid": 1234},
+//!                "voice": {"input": "Microphone"} },     // input: part of the name, id or "default"
 //!   "devices": {
-//!     "prueba": "127.0.0.1:5005",                       // sin firma (solo pruebas)
-//!     "celular":  {"id": "a1b2c3d4e5f60718"},             // emparejado: clave del almacen + IP descubierta
-//!                                                        // (con "id" solo se manda si la IP pasa el desafio "alive")
-//!     "otro":   {"addr": "192.168.1.9:5004", "key": "<64 hex>"}
+//!     "test":   "127.0.0.1:5005",                       // unsigned (testing only)
+//!     "phone":  {"id": "a1b2c3d4e5f60718"},             // paired: key from the store + discovered IP
+//!                                                       // (with "id", audio is only sent if the IP passes the "alive" challenge)
+//!     "other":  {"addr": "192.168.1.9:5004", "key": "<64 hex>"}
 //!   },
-//!   "routes":  [ {"source": "musica", "device": "celular", "gain": 1.0} ]
+//!   "routes":  [ {"source": "music", "device": "phone", "gain": 1.0} ]
 //! }
 
 use awc_core::discovery::{self, Discovery, AUDIO_PORT, BEACON_PORT};
@@ -47,7 +47,7 @@ struct SourceDef {
     #[serde(rename = "match")]
     match_name: Option<String>,
     pid: Option<u32>,
-    /// dispositivo de entrada: parte del nombre, id exacto o "default"
+    /// input device: part of the name, exact id or "default"
     input: Option<String>,
 }
 
@@ -70,26 +70,26 @@ fn one() -> f32 {
     1.0
 }
 
-/// Carga el almacen de la PC y muestra el aviso si el archivo estaba ilegible.
+/// Loads the PC store and shows the warning if the file was unreadable.
 fn load_store(path: &std::path::PathBuf) -> Store {
     let s = Store::load(path);
     if let Some(w) = &s.load_warning {
-        eprintln!("aviso: {w}");
+        eprintln!("warning: {w}");
     }
     s
 }
 
 fn cmd_list() {
     match list_audio_apps() {
-        Ok(apps) if apps.is_empty() => println!("(ninguna app con sesion de audio)"),
+        Ok(apps) if apps.is_empty() => println!("(no app with an audio session)"),
         Ok(apps) => {
-            println!("{:<8} {:<22} {:<7} {:>6}  PIDs con audio", "PID raiz", "App", "Activa", "Pico");
+            println!("{:<8} {:<22} {:<7} {:>6}  PIDs with audio", "Root PID", "App", "Active", "Peak");
             for a in apps {
                 println!(
                     "{:<8} {:<22} {:<7} {:>6.3}  {:?}",
                     a.root_pid,
                     a.name,
-                    if a.active { "si" } else { "no" },
+                    if a.active { "yes" } else { "no" },
                     a.peak,
                     a.audio_pids
                 );
@@ -101,22 +101,22 @@ fn cmd_list() {
 
 fn cmd_inputs() {
     match list_inputs() {
-        Ok(v) if v.is_empty() => println!("(ninguna entrada de audio activa)"),
+        Ok(v) if v.is_empty() => println!("(no active audio input)"),
         Ok(v) => {
-            println!("{:<4} {:<44} {:>6}  id", "", "Entrada", "Pico");
+            println!("{:<4} {:<44} {:>6}  id", "", "Input", "Peak");
             for i in v {
                 println!("{:<4} {:<44} {:>6.3}  {}", if i.is_default { "*" } else { "" }, i.name, i.peak, i.id);
             }
-            println!("(* = predeterminada de Windows; en la config: {{\"input\": \"parte del nombre\"}} o \"default\")");
+            println!("(* = Windows default; in the config: {{\"input\": \"part of the name\"}} or \"default\")");
         }
         Err(e) => eprintln!("error: {e}"),
     }
 }
 
-/// awc-cli mute <parte-del-nombre> on|off
+/// awc-cli mute <part-of-name> on|off
 fn cmd_mute(args: &[String]) {
     let (Some(name), Some(state)) = (args.first(), args.get(1)) else {
-        eprintln!("uso: awc-cli mute <app> on|off");
+        eprintln!("usage: awc-cli mute <app> on|off");
         return;
     };
     let mute = state == "on";
@@ -128,7 +128,7 @@ fn cmd_mute(args: &[String]) {
         .flat_map(|a| a.audio_pids.clone())
         .collect();
     match awc_core::set_apps_mute(&pids, mute) {
-        Ok(n) => println!("{} sesion(es) de {:?}: silenciado={}", n, pids, mute),
+        Ok(n) => println!("{} session(s) of {:?}: muted={}", n, pids, mute),
         Err(e) => eprintln!("error: {e}"),
     }
 }
@@ -140,21 +140,21 @@ fn flag(args: &[String], n: &str) -> Option<String> {
 fn print_devices(d: &Discovery, store: &Store) {
     let list = d.devices();
     if list.is_empty() {
-        println!("(ningun celular anuncia; abri la app receptora y revisa el Firewall de la PC para UDP {BEACON_PORT})");
+        println!("(no phone is announcing itself; open the receiver app and check the PC Firewall for UDP {BEACON_PORT})");
         return;
     }
-    println!("{:<18} {:<22} {:<16} {:<8} {}", "id", "nombre", "IP", "en linea", "estado");
+    println!("{:<18} {:<22} {:<16} {:<8} {}", "id", "name", "IP", "online", "status");
     for i in list {
-        let estado = if i.paired_pc.is_empty() {
-            "sin emparejar".to_string()
+        let status = if i.paired_pc.is_empty() {
+            "unpaired".to_string()
         } else if i.paired_pc == store.pc_id && store.devices.contains_key(&i.id) {
-            "emparejado con esta PC".to_string()
+            "paired with this PC".to_string()
         } else if i.paired_pc == store.pc_id {
-            "emparejado con esta PC (falta la clave aqui)".to_string()
+            "paired with this PC (key missing here)".to_string()
         } else {
-            format!("emparejado con otra PC ({})", i.paired_pc)
+            format!("paired with another PC ({})", i.paired_pc)
         };
-        println!("{:<18} {:<22} {:<16} {:<8} {}", i.id, i.name, i.ip, if i.online { "si" } else { "no" }, estado);
+        println!("{:<18} {:<22} {:<16} {:<8} {}", i.id, i.name, i.ip, if i.online { "yes" } else { "no" }, status);
     }
 }
 
@@ -163,30 +163,30 @@ fn cmd_discover(args: &[String]) {
     let d = match Discovery::start(BEACON_PORT) {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("no se pudo escuchar el puerto {BEACON_PORT}: {e}");
+            eprintln!("could not listen on port {BEACON_PORT}: {e}");
             return;
         }
     };
     let store = load_store(&Store::default_path());
     d.set_known(store.devices.keys().cloned());
-    println!("escuchando anuncios {secs} s en UDP {BEACON_PORT}...");
+    println!("listening for beacons for {secs} s on UDP {BEACON_PORT}...");
     std::thread::sleep(Duration::from_secs(secs));
     print_devices(&d, &store);
 }
 
 fn cmd_pair(args: &[String]) {
     let (Some(target), Some(code)) = (args.first(), args.get(1)) else {
-        eprintln!("uso: awc-cli pair <id|ip> <codigo de 6 digitos>");
+        eprintln!("usage: awc-cli pair <id|ip> <6-digit code>");
         return;
     };
     let path = Store::default_path();
     let mut store = load_store(&path);
-    // ip directa o id descubierto
+    // direct ip or discovered id
     let (id, name, ip, ctrl) = if target.contains('.') {
         let info = match discovery::info(target, 5006) {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("no pude consultar {target}: {e}");
+                eprintln!("could not query {target}: {e}");
                 return;
             }
         };
@@ -197,7 +197,7 @@ fn cmd_pair(args: &[String]) {
         let d = match Discovery::start(BEACON_PORT) {
             Ok(d) => d,
             Err(e) => {
-                eprintln!("no se pudo escuchar el puerto {BEACON_PORT}: {e}");
+                eprintln!("could not listen on port {BEACON_PORT}: {e}");
                 return;
             }
         };
@@ -211,13 +211,13 @@ fn cmd_pair(args: &[String]) {
             std::thread::sleep(Duration::from_millis(200));
         }
         let Some(i) = found else {
-            eprintln!("no veo al celular {target} (abri la app y revisa el Firewall)");
+            eprintln!("cannot see phone {target} (open the app and check the Firewall)");
             return;
         };
         (i.id, i.name, i.ip, i.ctrl_port)
     };
     if id.is_empty() {
-        eprintln!("el celular no informo su id");
+        eprintln!("the phone did not report its id");
         return;
     }
     match discovery::pair(&ip, ctrl, code, &store.pc_id, &store.pc_name) {
@@ -227,50 +227,50 @@ fn cmd_pair(args: &[String]) {
                 PairedDevice { name: name.clone(), key: proto::to_hex(&k), last_ip: ip.clone() },
             );
             match store.save(&path) {
-                Ok(_) => println!("EMPAREJADO con {name} ({id}) en {ip}. Guardado en {}", path.display()),
-                Err(e) => eprintln!("emparejado pero no se pudo guardar: {e}"),
+                Ok(_) => println!("PAIRED with {name} ({id}) at {ip}. Saved to {}", path.display()),
+                Err(e) => eprintln!("paired but could not save: {e}"),
             }
         }
-        Err(e) => eprintln!("no se pudo emparejar: {e}"),
+        Err(e) => eprintln!("could not pair: {e}"),
     }
 }
 
 fn cmd_unpair(args: &[String]) {
     let Some(id) = args.first() else {
-        eprintln!("uso: awc-cli unpair <id>");
+        eprintln!("usage: awc-cli unpair <id>");
         return;
     };
     let path = Store::default_path();
     let mut store = load_store(&path);
     let Some(dev) = store.devices.get(id).cloned() else {
-        eprintln!("ese id no esta en el almacen");
+        eprintln!("that id is not in the store");
         return;
     };
-    let key = store.key_of(id).expect("clave invalida en el almacen");
+    let key = store.key_of(id).expect("invalid key in the store");
     match discovery::unpair(&dev.last_ip, 5006, &key, &store.pc_id) {
-        Ok(_) => println!("el celular olvido esta PC"),
-        Err(e) => eprintln!("el celular no confirmo ({e}); se borra igual del almacen local"),
+        Ok(_) => println!("the phone forgot this PC"),
+        Err(e) => eprintln!("the phone did not confirm ({e}); it is removed from the local store anyway"),
     }
     store.devices.remove(id);
     if let Err(e) = store.save(&path) {
-        eprintln!("no se pudo guardar el almacen: {e}");
+        eprintln!("could not save the store: {e}");
     }
 }
 
 fn cmd_devices() {
     let store = load_store(&Store::default_path());
-    println!("esta PC: {} ({})", store.pc_name, store.pc_id);
+    println!("this PC: {} ({})", store.pc_name, store.pc_id);
     if store.devices.is_empty() {
-        println!("(sin celulares emparejados)");
+        println!("(no paired phones)");
     }
     for (id, d) in &store.devices {
-        println!("{id}  {:<22} ultima IP {}", d.name, d.last_ip);
+        println!("{id}  {:<22} last IP {}", d.name, d.last_ip);
     }
 }
 
 fn cmd_info(args: &[String]) {
     let Some(ip) = args.first() else {
-        eprintln!("uso: awc-cli info <ip>");
+        eprintln!("usage: awc-cli info <ip>");
         return;
     };
     match discovery::info(ip, 5006) {
@@ -279,7 +279,7 @@ fn cmd_info(args: &[String]) {
     }
 }
 
-/// Resuelve las fuentes de la config a PIDs reales (por pid fijo o por nombre de app).
+/// Resolves the config sources to real PIDs (by fixed pid or by app name).
 fn resolve_sources(cfg: &Config) -> (Vec<SourceSpec>, Vec<String>) {
     let apps = list_audio_apps().unwrap_or_default();
     let inputs = if cfg.sources.values().any(|d| d.input.is_some()) { list_inputs().unwrap_or_default() } else { Vec::new() };
@@ -297,7 +297,7 @@ fn resolve_sources(cfg: &Config) -> (Vec<SourceSpec>, Vec<String>) {
             }
             continue;
         }
-        // pid fijo, o los procesos con sesion de audio de la app que coincida por nombre
+        // fixed pid, or the processes with an audio session of the app that matches by name
         let pids: Vec<u32> = if let Some(p) = def.pid {
             vec![p]
         } else {
@@ -320,9 +320,9 @@ fn resolve_sources(cfg: &Config) -> (Vec<SourceSpec>, Vec<String>) {
     (ok, missing)
 }
 
-/// Resuelve los dispositivos de la config (direccion fija, clave hex o id emparejado). Con id,
-/// solo se manda a una direccion que haya pasado el desafio "alive" (no espera a la red: hasta
-/// entonces figura sin resolver).
+/// Resolves the config devices (fixed address, hex key or paired id). With an id,
+/// audio is only sent to an address that has passed the "alive" challenge (it does not wait for the network: until
+/// then it is listed as unresolved).
 fn resolve_devices(cfg: &Config, store: &Store, disc: Option<&Discovery>, verifier: &Verifier) -> (Vec<DestSpec>, Vec<String>) {
     let mut ok = Vec::new();
     let mut missing = Vec::new();
@@ -341,7 +341,7 @@ fn resolve_devices(cfg: &Config, store: &Store, disc: Option<&Discovery>, verifi
             continue;
         };
         let Some(id) = id else {
-            // direccion y clave puestas a mano: no sale de ningun anuncio
+            // address and key set by hand: not from any beacon
             match addr {
                 Some(a) => ok.push(DestSpec { name: name.clone(), addr: a.to_string(), key: Some(k) }),
                 None => missing.push(name.clone()),
@@ -365,8 +365,8 @@ fn resolve_devices(cfg: &Config, store: &Store, disc: Option<&Discovery>, verifi
         };
         match status {
             LinkStatus::Verified(ip) => ok.push(DestSpec { name: name.clone(), addr: format!("{ip}:{port}"), key: Some(k) }),
-            LinkStatus::Verifying => missing.push(format!("{name} (verificando)")),
-            LinkStatus::Unverified => missing.push(format!("{name} (no verificado)")),
+            LinkStatus::Verifying => missing.push(format!("{name} (verifying)")),
+            LinkStatus::Unverified => missing.push(format!("{name} (not verified)")),
         }
     }
     (ok, missing)
@@ -378,7 +378,7 @@ fn apply(engine: &Engine, cfg: &Config, store: &Store, disc: Option<&Discovery>,
     let (dests, miss_d) = resolve_devices(cfg, store, disc, verifier);
     missing.extend(miss_d);
     if let Err(e) = engine.set_dests(&dests) {
-        eprintln!("dispositivos: {e}");
+        eprintln!("devices: {e}");
     }
     let routes: Vec<RouteSpec> = cfg
         .routes
@@ -386,14 +386,14 @@ fn apply(engine: &Engine, cfg: &Config, store: &Store, disc: Option<&Discovery>,
         .map(|r| RouteSpec { source: r.source.clone(), dest: r.device.clone(), gain: r.gain })
         .collect();
     for w in engine.set_routes(&routes) {
-        eprintln!("aviso: {w}");
+        eprintln!("warning: {w}");
     }
     missing
 }
 
 fn load(path: &str) -> Result<Config, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("no se pudo leer {path}: {e}"))?;
-    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("config invalida: {e}"))
+    let text = std::fs::read_to_string(path).map_err(|e| format!("could not read {path}: {e}"))?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("invalid config: {e}"))
 }
 
 fn mtime(path: &str) -> Option<SystemTime> {
@@ -402,7 +402,7 @@ fn mtime(path: &str) -> Option<SystemTime> {
 
 fn cmd_run(args: &[String]) {
     let Some(path) = args.first() else {
-        eprintln!("uso: awc-cli run <config.json> [--secs N] [--rec-dir DIR]");
+        eprintln!("usage: awc-cli run <config.json> [--secs N] [--rec-dir DIR]");
         return;
     };
     let secs: Option<u64> = flag(args, "--secs").and_then(|s| s.parse().ok());
@@ -423,13 +423,13 @@ fn cmd_run(args: &[String]) {
         }
     };
     let store = load_store(&Store::default_path());
-    // el descubrimiento solo hace falta si algun dispositivo se pide por id
+    // discovery is only needed if some device is requested by id
     let needs_disc = cfg.devices.values().any(|d| matches!(d, DeviceDef::Full { id: Some(_), addr: None, .. }));
     let disc = if needs_disc {
         match Discovery::start(BEACON_PORT) {
             Ok(d) => Some(d),
             Err(e) => {
-                eprintln!("descubrimiento no disponible: {e}");
+                eprintln!("discovery not available: {e}");
                 None
             }
         }
@@ -442,7 +442,7 @@ fn cmd_run(args: &[String]) {
     let verifier = Verifier::new(&store.pc_id);
     let mut seen_changes = verifier.changes();
     let mut missing = apply(&engine, &cfg, &store, disc.as_ref(), &verifier);
-    println!("[{:>5.1}s] config cargada", started.elapsed().as_secs_f32());
+    println!("[{:>5.1}s] config loaded", started.elapsed().as_secs_f32());
     let mut last_stats = Instant::now();
     let mut last_retry = Instant::now();
 
@@ -457,17 +457,17 @@ fn cmd_run(args: &[String]) {
         let m = mtime(path);
         if m != last_m {
             last_m = m;
-            std::thread::sleep(Duration::from_millis(100)); // dejar que termine de escribirse
+            std::thread::sleep(Duration::from_millis(100)); // let it finish being written
             match load(path) {
                 Ok(c) => {
                     cfg = c;
                     missing = apply(&engine, &cfg, &store, disc.as_ref(), &verifier);
-                    println!("[{t:>5.1}s] config RECARGADA");
+                    println!("[{t:>5.1}s] config RELOADED");
                 }
-                Err(e) => eprintln!("[{t:>5.1}s] {e} (se mantiene la anterior)"),
+                Err(e) => eprintln!("[{t:>5.1}s] {e} (keeping the previous one)"),
             }
         }
-        // tambien enseguida cuando una verificacion cambia el estado de un celular
+        // also right away when a verification changes the state of a phone
         if last_retry.elapsed() >= Duration::from_secs(2) || verifier.changes() != seen_changes {
             last_retry = Instant::now();
             seen_changes = verifier.changes();
@@ -479,10 +479,10 @@ fn cmd_run(args: &[String]) {
             let mut line = format!("[{t:>5.1}s] ");
             for src in &s.sources {
                 line += &format!(
-                    "{}(pid {}{}) pico {:.2} | ",
+                    "{}(pid {}{}) peak {:.2} | ",
                     src.name,
                     src.pid,
-                    if src.failed { " FALLO" } else if src.partial { " FALLO PARCIAL" } else if src.running { "" } else { " iniciando" },
+                    if src.failed { " FAILED" } else if src.partial { " PARTIALLY FAILED" } else if src.running { "" } else { " starting" },
                     src.peak as f32 / 32767.0
                 );
             }
@@ -490,16 +490,16 @@ fn cmd_run(args: &[String]) {
                 line += &format!("{}: {} pkts | ", d.name, d.sent_packets);
             }
             for r in &s.routes {
-                line += &format!("{}->{} x{:.1} cortes {} desb {} | ", r.source, r.dest, r.gain, r.underruns, r.overflows);
+                line += &format!("{}->{} x{:.1} dropouts {} overflows {} | ", r.source, r.dest, r.gain, r.underruns, r.overflows);
             }
             if !missing.is_empty() {
-                line += &format!("SIN RESOLVER: {:?}", missing);
+                line += &format!("UNRESOLVED: {:?}", missing);
             }
             println!("{line}");
         }
     }
     engine.shutdown();
-    println!("terminado");
+    println!("finished");
 }
 
 fn main() {
@@ -515,7 +515,7 @@ fn main() {
         Some("info") => cmd_info(&args[1..]),
         Some("run") => cmd_run(&args[1..]),
         _ => eprintln!(
-            "uso: awc-cli list | mute | discover | pair | unpair | devices | info | run <config.json> [--secs N] [--rec-dir DIR]"
+            "usage: awc-cli list | mute | discover | pair | unpair | devices | info | run <config.json> [--secs N] [--rec-dir DIR]"
         ),
     }
 }

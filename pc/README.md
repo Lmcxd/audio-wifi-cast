@@ -1,59 +1,59 @@
-# audio-wifi-cast — motor y panel de la PC
+# audio-wifi-cast — PC engine and panel
 
-Workspace Rust:
-- `awc-core`: captura por app (WASAPI loopback por proceso), buffers por ruta, mezclador por dispositivo, envío UDP (PCM 16-bit estéreo 48 kHz, paquetes de 5 ms: encabezado de 16 bytes `[magic 0xA7][version 1][flags u16][seq u32][ts_us u64]`, PCM y firma HMAC-SHA256 truncada a 8 bytes; ver [protocolo v1](../docs/protocol-v1.md)), listado de apps con audio.
-- `awc-cli`: herramienta de consola para probar el motor.
+Rust workspace:
+- `awc-core`: per-app capture (per-process WASAPI loopback), per-route buffers, per-device mixer, UDP sending (16-bit stereo PCM at 48 kHz, 5 ms packets: 16-byte header `[magic 0xA7][version 1][flags u16][seq u32][ts_us u64]`, PCM and an HMAC-SHA256 signature truncated to 8 bytes; see [protocol v1](../docs/protocol-v1.md)), and listing of apps with audio.
+- `awc-cli`: console tool for testing the engine.
 
-## Compilar (PowerShell, desde `pc\`)
+## Build (PowerShell, from `pc\`)
 ```powershell
 cargo build --release
 ```
 
-## Usar
-Con la app receptora abierta en el celular (y el panel de la PC cerrado, porque ambos usan el puerto 5003):
+## Use
+With the receiver app open on the phone (and the PC panel closed, because both use port 5003):
 ```powershell
-.\target\release\awc-cli.exe list                       # apps con audio, agrupadas por app raíz
-.\target\release\awc-cli.exe discover                   # celulares que se anuncian, con su id
-.\target\release\awc-cli.exe pair <id> <codigo>         # una sola vez: código de 6 dígitos del celular
+.\target\release\awc-cli.exe list                       # apps with audio, grouped by root app
+.\target\release\awc-cli.exe discover                   # phones that announce themselves, with their id
+.\target\release\awc-cli.exe pair <id> <code>           # once only: 6-digit code from the phone
 .\target\release\awc-cli.exe run cfg.json --secs 60 --rec-dir .\rec
 ```
-`cfg.json` (se recarga sola al guardar; escribir sin BOM). Cada celular emparejado se indica por su `id`
-(el que muestra `discover`): la clave sale del almacén y la IP del descubrimiento. Con `id` solo se manda
-audio cuando la dirección pasa la verificación `alive` del protocolo (también si se fija con `"addr"`);
-mientras tanto figura como «verificando» o «no verificado».
+`cfg.json` (reloaded automatically on save; write it without a BOM). Each paired phone is referred to by its `id`
+(the one `discover` shows): the key comes from the store and the IP from discovery. With `id`, audio is only sent
+when the address passes the protocol's `alive` verification (also if it is fixed with `"addr"`);
+until then it is shown as "verifying" or "not verified".
 ```json
 {
-  "sources": { "musica": {"match": "Reproductor"}, "tono": {"pid": 1234} },
-  "devices": { "celular": {"id": "a1b2c3d4e5f60718"} },
-  "routes":  [ {"source": "musica", "device": "celular", "gain": 1.0} ]
+  "sources": { "music": {"match": "Player"}, "tone": {"pid": 1234} },
+  "devices": { "phone": {"id": "a1b2c3d4e5f60718"} },
+  "routes":  [ {"source": "music", "device": "phone", "gain": 1.0} ]
 }
 ```
-La forma `"nombre": "ip:puerto"` es solo para pruebas: envía paquetes sin firma (`[seq u32][ts_us u64][PCM]`,
-sin el encabezado del protocolo) y la app receptora los descarta.
+The `"name": "ip:port"` form is for testing only: it sends unsigned packets (`[seq u32][ts_us u64][PCM]`,
+without the protocol header) and the receiver app discards them.
 
 ## Panel
-`awc-panel/` es una app Tauri 2 (UI estática en `ui/`, backend en `src-tauri/src/main.rs`).
-Se compila junto con el resto (`cargo build --release`): `target\release\awc-panel.exe`.
-Revisar solo la interfaz con datos falsos: `node serve-ui.js` y abrir `http://localhost:5173/?mock=1`.
-Probar el panel real sin tocar la ventana: abrirlo con `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`
-y usar `..\tests\cdp.js` (`eval "<js>"`, `shot archivo.png`).
-Datos: `%APPDATA%\audio-wifi-cast\devices.json` (celulares emparejados + claves) y `routes.json`.
-Protocolo: `..\docs\protocol-v1.md`. Firewall: si se usa sin instalador, permitir `awc-panel.exe` (o `awc-cli.exe`) en redes
-privadas (UDP 5003) la primera vez. El instalador crea la regla solo para el panel: UDP 5003 desde la subred local.
+`awc-panel/` is a Tauri 2 app (static UI in `ui/`, backend in `src-tauri/src/main.rs`).
+It is built together with the rest (`cargo build --release`): `target\release\awc-panel.exe`.
+To check only the interface with fake data: `node serve-ui.js` and open `http://localhost:5173/?mock=1`.
+To test the real panel without touching the window: open it with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`
+and use `..\tests\cdp.js` (`eval "<js>"`, `shot file.png`).
+Data: `%APPDATA%\audio-wifi-cast\devices.json` (paired phones + keys) and `routes.json`.
+Protocol: `..\docs\protocol-v1.md`. Firewall: if used without the installer, allow `awc-panel.exe` (or `awc-cli.exe`) on private
+networks (UDP 5003) the first time. The installer creates the rule for the panel only: UDP 5003 from the local subnet.
 
-## Cosas que aprendí (importan para el diseño)
-- Silenciar una app en la PC (sesión de audio) también silencia su captura por proceso. Para que no suene en la PC hay que enviarla a otra salida (virtual) desde los ajustes de Windows.
-- La captura "por árbol de procesos" de Windows NO incluye a los nietos: capturar el PID raíz de una app (p. ej. Reproductor.exe) da silencio. Hay que capturar los procesos que realmente tienen sesión de audio (`list` los muestra en "PIDs con audio"); el motor lo hace solo con `"match"`.
-- Una fuente puede ir a varios dispositivos (cada ruta tiene su propio buffer) y varias fuentes a un dispositivo (se suman con saturación en la PC).
-- El audio capturado sigue saliendo también por los parlantes de la PC.
+## Things I learned (they matter for the design)
+- Muting an app on the PC (audio session) also mutes its per-process capture. To keep it from sounding on the PC, send it to another (virtual) output from the Windows settings.
+- Windows "process tree" capture does NOT include grandchildren: capturing the root PID of an app (e.g. Player.exe) gives silence. You have to capture the processes that actually have an audio session (`list` shows them under "PIDs with audio"); the engine does this by itself with `"match"`.
+- One source can go to several devices (each route has its own buffer) and several sources to one device (they are summed with clipping on the PC).
+- The captured audio still plays through the PC speakers as well.
 
-## Entradas de audio (desde 0.2.0)
-Además de apps, una fuente puede ser un dispositivo de entrada de Windows (micrófono, entrada de línea, placa USB).
-Windows la convierte a 48 kHz estéreo aunque sea mono o de otra frecuencia.
-- Panel: aparecen en el lateral bajo "Entradas de audio"; se arrastran a un celular como una app.
-- CLI: `awc-cli inputs` las lista; en la config `"voz": {"input": "parte del nombre"}` (o el id, o `"default"`).
+## Audio inputs (since 0.2.0)
+Besides apps, a source can be a Windows input device (microphone, line input, USB sound card).
+Windows converts it to 48 kHz stereo even if it is mono or at another rate.
+- Panel: they appear in the sidebar under "Audio inputs"; drag them to a phone like an app.
+- CLI: `awc-cli inputs` lists them; in the config use `"voice": {"input": "part of the name"}` (or the id, or `"default"`).
 
-## Notas
-- `--rec-dir` (grabación WAV de diagnóstico) existe solo en `awc-cli`; en `awc-core` está detrás de la feature `rec`.
-- Si `devices.json` no se puede leer, se conserva una copia `devices.json.bad` y el panel lo avisa.
-- La PC verifica cada celular emparejado antes de mandarle audio (ver `..\docs\protocol-v1.md`): la app Android y el programa de la PC tienen que compilarse del mismo código.
+## Notes
+- `--rec-dir` (diagnostic WAV recording) exists only in `awc-cli`; in `awc-core` it is behind the `rec` feature.
+- If `devices.json` cannot be read, a copy `devices.json.bad` is kept and the panel warns about it.
+- The PC verifies each paired phone before sending it audio (see `..\docs\protocol-v1.md`): the Android app and the PC program must be built from the same code.

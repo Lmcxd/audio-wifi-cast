@@ -1,8 +1,8 @@
-// Salida de audio con Oboe (AAudio) en modo de baja latencia.
-// Kotlin recibe los paquetes UDP y los empuja a un ring buffer SPSC; el callback de
-// Oboe los consume. Colchon (jitter buffer): la salida espera a tener `gPrefill`
-// cuadros antes de sonar y vuelve a esperarlos tras cada corte. Si el ring pasa de
-// prefill + kHeadroom se descarta el paquete (mejor perder audio que acumular demora).
+// Low-latency audio output with Oboe (AAudio).
+// Kotlin receives the UDP packets and pushes them into an SPSC ring buffer; the Oboe
+// callback consumes them. Buffer (jitter buffer): the output waits until it has `gPrefill`
+// frames before playing and waits for them again after each dropout. If the ring goes beyond
+// prefill + kHeadroom the packet is dropped (better to lose audio than to accumulate delay).
 #include <jni.h>
 #include <oboe/Oboe.h>
 #include <atomic>
@@ -17,7 +17,7 @@
 namespace {
 
 constexpr int kChannels = 2;
-constexpr uint32_t kCapFrames = 1u << 14; // 16384 cuadros (potencia de 2)
+constexpr uint32_t kCapFrames = 1u << 14; // 16384 frames (power of 2)
 constexpr uint32_t kMask = kCapFrames - 1;
 constexpr int32_t kHeadroom = 960;
 
@@ -28,15 +28,15 @@ std::atomic<int64_t> gUnderrunFrames{0};
 std::atomic<int64_t> gUnderrunEvents{0};
 std::atomic<int64_t> gDroppedPackets{0};
 std::atomic<int32_t> gPrefill{720};
-// Colchon real = max(lo pedido, un bloque de salida + 10 ms) + gAdapt (sube tras cada corte y baja
-// con calma). Un colchon menor que el bloque de salida del equipo (p. ej. 20 ms por el parlante en
-// algunos equipos) nunca alcanza: cortes constantes y paquetes descartados.
+// Real buffer = max(requested, one output burst + 10 ms) + gAdapt (rises after each dropout and
+// falls slowly). A buffer smaller than the device's output burst (e.g. 20 ms on the speaker of
+// some devices) is never reached: constant dropouts and dropped packets.
 std::atomic<int32_t> gBurst{256};
 std::atomic<int32_t> gAdapt{0};
-std::atomic<int64_t> gConsumed{0}; // cuadros entregados al altavoz (para medir deriva de reloj)
-constexpr int32_t kAdaptStep = 240;   // +5 ms tras cada corte
-constexpr int32_t kAdaptMax = 2880;   // hasta +60 ms
-constexpr int32_t kFadeFrames = 96;   // rampa de 2 ms para no oir clics en cortes y arranques
+std::atomic<int64_t> gConsumed{0}; // frames delivered to the speaker (to measure clock drift)
+constexpr int32_t kAdaptStep = 240;   // +5 ms after each dropout
+constexpr int32_t kAdaptMax = 2880;   // up to +60 ms
+constexpr int32_t kFadeFrames = 96;   // 2 ms ramp to avoid audible clicks at dropouts and starts
 inline int32_t effPrefill() {
     int32_t floorF = gBurst.load(std::memory_order_relaxed) + 480;
     int32_t base = gPrefill.load(std::memory_order_relaxed);
@@ -48,26 +48,26 @@ inline int32_t capFrames() {
     int32_t headroom = (2 * b > kHeadroom) ? 2 * b : kHeadroom;
     return effPrefill() + headroom;
 }
-std::atomic<int32_t> gPeak{0}; // pico (0..32768) de lo que suena desde la ultima lectura del medidor
-bool gPrimed = false; // solo lo toca el callback de audio
-bool gFadeIn = true;   // el proximo bloque con datos arranca con rampa de subida
+std::atomic<int32_t> gPeak{0}; // peak (0..32768) of what has played since the last meter read
+bool gPrimed = false; // only touched by the audio callback
+bool gFadeIn = true;   // the next block with data starts with a fade-in ramp
 int64_t gAdaptChangedNs = 0;
 
 std::shared_ptr<oboe::AudioStream> gStream;
-std::mutex gMtx;                    // protege gStream (abrir / cerrar / reabrir / leer stats)
-std::mutex gLifeMtx;                // serializa start / stop completos
-// Supervisor: un unico hilo por sesion (entre start y stop) que abre de nuevo la salida.
+std::mutex gMtx;                    // protects gStream (open / close / reopen / read stats)
+std::mutex gLifeMtx;                // serializes complete start / stop calls
+// Supervisor: a single thread per session (between start and stop) that reopens the output.
 std::thread gSupervisor;
-std::mutex gSupMtx;                 // protege gNeedReopen y las esperas del supervisor
+std::mutex gSupMtx;                 // protects gNeedReopen and the supervisor's waits
 std::condition_variable gSupCv;
 bool gNeedReopen = false;
 constexpr int kRetryMinMs = 200;
 constexpr int kRetryMaxMs = 5000;
-constexpr int64_t kStableNs = 5000000000LL; // una salida que duro esto se reabre sin espera
-std::atomic<bool> gWanted{false};   // el servicio quiere audio (entre start y stop)
-std::atomic<bool> gOpen{false};     // hay un stream abierto y sonando
-std::atomic<int32_t> gReopens{0};   // veces que se reabrio por cambio de salida (auriculares, etc.)
-bool openLocked();                  // abre y arranca el stream; exige tener gMtx
+constexpr int64_t kStableNs = 5000000000LL; // an output that lasted this long is reopened without delay
+std::atomic<bool> gWanted{false};   // the service wants audio (between start and stop)
+std::atomic<bool> gOpen{false};     // a stream is open and playing
+std::atomic<int32_t> gReopens{0};   // times it was reopened due to an output change (headphones, etc.)
+bool openLocked();                  // opens and starts the stream; requires holding gMtx
 
 inline int64_t nowNs() {
     timespec ts;
@@ -77,8 +77,8 @@ inline int64_t nowNs() {
 
 class Callback : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
 public:
-    // Al enchufar/desenchufar auriculares (u otro cambio de salida) Android desconecta el stream:
-    // hay que abrir uno nuevo sobre la salida nueva, o el audio queda mudo.
+    // When headphones are plugged/unplugged (or another output change) Android disconnects the stream:
+    // a new one must be opened on the new output, or the audio stays silent.
     void onErrorAfterClose(oboe::AudioStream *, oboe::Result) override {
         if (!gWanted.load()) return;
         gOpen.store(false);
@@ -98,7 +98,7 @@ public:
         uint16_t fl = 0;
 
         const int64_t nowT = nowNs();
-        // el colchon extra baja de a poco tras 20 s sin cortes
+        // the extra buffer shrinks gradually after 20 s without dropouts
         if (gAdapt.load(std::memory_order_relaxed) > 0 && nowT - gAdaptChangedNs > 20000000000LL) {
             int32_t a = gAdapt.load(std::memory_order_relaxed) - kAdaptStep / 2;
             gAdapt.store(a < 0 ? 0 : a, std::memory_order_relaxed);
@@ -118,7 +118,7 @@ public:
                 out[i * kChannels] = gRing[idx];
                 out[i * kChannels + 1] = gRing[idx + 1];
             }
-            if (gFadeIn && n > 0) { // rampa de subida tras un corte o al arrancar
+            if (gFadeIn && n > 0) { // fade-in ramp after a dropout or at start
                 int32_t m = n < kFadeFrames ? n : kFadeFrames;
                 for (int32_t i = 0; i < m; i++) {
                     out[i * kChannels] = static_cast<int16_t>(out[i * kChannels] * (i + 1) / m);
@@ -127,7 +127,7 @@ public:
                 gFadeIn = false;
             }
             if (n < numFrames) {
-                if (n > 0) { // rampa de bajada antes del silencio
+                if (n > 0) { // fade-out ramp before the silence
                     int32_t m = n < kFadeFrames ? n : kFadeFrames;
                     for (int32_t j = 0; j < m; j++) {
                         int32_t i = n - 1 - j;
@@ -143,7 +143,7 @@ public:
                 std::memset(out + n * kChannels, 0, sizeof(int16_t) * kChannels * (numFrames - n));
                 gUnderrunFrames.fetch_add(numFrames - n, std::memory_order_relaxed);
                 gUnderrunEvents.fetch_add(1, std::memory_order_relaxed);
-                gPrimed = false; // corte: volver a llenar el colchon
+                gPrimed = false; // dropout: refill the buffer
                 fl |= 2;
             }
             gRead.store(r + n, std::memory_order_release);
@@ -151,7 +151,7 @@ public:
             fl |= 1;
         }
 
-        // Pico de la salida real para el medidor de la pantalla (solo lectura de `out`).
+        // Peak of the real output for the screen's meter (read-only access to `out`).
         {
             int32_t pk = 0;
             for (int32_t i = 0; i < numFrames * kChannels; i++) {
@@ -189,15 +189,15 @@ bool openLocked() {
     }
     gBurst.store(gStream->getFramesPerBurst());
     {
-        // Ruta rapida (auriculares): un bloque de buffer = minima demora. Ruta lenta (parlante en
-        // algunos equipos): los llamados llegan cada ~15 ms con picos de 29 ms y un buffer de un solo
-        // bloque se vacia por dentro del sistema (cortes que la app no ve). Ahi se usan 3 bloques.
+        // Fast path (headphones): one buffer burst = minimum delay. Slow path (speaker on some
+        // devices): callbacks arrive every ~15 ms with spikes of 29 ms and a single-burst buffer
+        // runs dry inside the system (dropouts the app cannot see). There 3 bursts are used.
         int32_t burst = gStream->getFramesPerBurst();
         bool fast = gStream->getPerformanceMode() == oboe::PerformanceMode::LowLatency && burst <= 480;
         gStream->setBufferSizeInFrames(fast ? burst : burst * 3);
     }
     res = gStream->requestStart();
-    if (res != oboe::Result::OK) { // abierto pero sin arrancar quedaria mudo: se descarta
+    if (res != oboe::Result::OK) { // open but not started would be silent: discard it
         gStream->close();
         gStream.reset();
         gOpen.store(false);
@@ -207,7 +207,7 @@ bool openLocked() {
     return true;
 }
 
-void closeLocked() { // exige tener gMtx
+void closeLocked() { // requires holding gMtx
     gOpen.store(false);
     if (gStream) {
         gStream->stop();
@@ -216,8 +216,8 @@ void closeLocked() { // exige tener gMtx
     }
 }
 
-// Espera pedidos de reapertura (salida desconectada o que no abrio) y reintenta con espera
-// creciente mientras gWanted sea true. stop() lo despierta y lo espera (join).
+// Waits for reopen requests (output disconnected or failed to open) and retries with an
+// increasing delay while gWanted is true. stop() wakes it up and joins it.
 void supervisorLoop(bool openedOk) {
     int delayMs = openedOk ? 0 : kRetryMinMs;
     int64_t openedNs = openedOk ? nowNs() : 0;
@@ -230,7 +230,7 @@ void supervisorLoop(bool openedOk) {
             gSupCv.wait_for(sup, std::chrono::milliseconds(delayMs), [] { return !gWanted.load(); }))
             return;
         delayMs = delayMs == 0 ? kRetryMinMs : (delayMs * 2 > kRetryMaxMs ? kRetryMaxMs : delayMs * 2);
-        gNeedReopen = false; // antes de abrir: un error durante la apertura vuelve a pedirlo
+        gNeedReopen = false; // before opening: an error during the open requests it again
         sup.unlock();
         bool ok = false;
         {
@@ -305,13 +305,13 @@ Java_app_audiowificast_receiver_NativeAudio_isOpen(JNIEnv *, jobject) {
     return gOpen.load() ? JNI_TRUE : JNI_FALSE;
 }
 
-// `frames` = colchon (prefill) en cuadros.
+// `frames` = buffer (prefill) in frames.
 JNIEXPORT void JNICALL
 Java_app_audiowificast_receiver_NativeAudio_setTargetFrames(JNIEnv *, jobject, jint frames) {
     gPrefill.store(frames);
 }
 
-// Devuelve 1 si el paquete entro al ring, 0 si se descarto.
+// Returns 1 if the packet entered the ring, 0 if it was dropped.
 JNIEXPORT jint JNICALL
 Java_app_audiowificast_receiver_NativeAudio_write(JNIEnv *env, jobject, jshortArray arr,
                                                      jint frames, jint /*seq*/, jlong /*tsUs*/) {
@@ -338,13 +338,13 @@ Java_app_audiowificast_receiver_NativeAudio_write(JNIEnv *env, jobject, jshortAr
     return 1;
 }
 
-// out[0]=cuadros de silencio por corte, [1]=paquetes descartados, [2]=ring lleno (cuadros),
-// [3]=buffer del stream (cuadros), [4]=cuadros por burst, [5]=modo rendimiento (12=LowLatency),
-// [6]=compartir (0=exclusivo,1=compartido), [7]=API (1=OpenSLES,2=AAudio),
-// [8]=latencia estimada x10 ms (-1 si no disponible), [9]=xruns del stream,
-// [10]=cantidad de cortes (eventos de underrun),
-// [11]=pico de la salida (0..32768) desde la lectura anterior; solo si el array tiene 12 posiciones
-// (la lectura lo reinicia; quien pasa 11 posiciones no lo toca).
+// out[0]=silence frames from dropouts, [1]=dropped packets, [2]=ring fill (frames),
+// [3]=stream buffer (frames), [4]=frames per burst, [5]=performance mode (12=LowLatency),
+// [6]=sharing (0=exclusive,1=shared), [7]=API (1=OpenSLES,2=AAudio),
+// [8]=estimated latency x10 ms (-1 if unavailable), [9]=stream xruns,
+// [10]=number of dropouts (underrun events),
+// [11]=output peak (0..32768) since the previous read; only if the array has 12 slots
+// (reading it resets it; a caller passing 11 slots does not touch it).
 JNIEXPORT void JNICALL
 Java_app_audiowificast_receiver_NativeAudio_getStats(JNIEnv *env, jobject, jlongArray out) {
     jlong v[16] = {0};

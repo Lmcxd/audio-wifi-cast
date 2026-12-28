@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
-// Firma de la version de entrega: datos en ../keystore.properties (no se versiona)
+// Release signing: data in ../keystore.properties (not versioned)
 val ksProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }

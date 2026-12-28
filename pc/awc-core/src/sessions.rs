@@ -1,5 +1,5 @@
-//! Lista las aplicaciones que tienen sesiones de audio, agrupadas por "app raiz"
-//! (por ejemplo, el audio de un WebView2 se atribuye a la app que lo aloja).
+//! Lists the applications that have audio sessions, grouped by "root app"
+//! (for example, the audio of a WebView2 is attributed to the app that hosts it).
 
 use std::collections::{BTreeMap, HashMap};
 use windows::core::{Interface, Result};
@@ -18,18 +18,18 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 
 #[derive(Debug, Clone)]
 pub struct AppInfo {
-    /// PID del proceso raiz de la app (el que se debe capturar: incluye a sus hijos).
+    /// PID of the app root process (the one to capture: it includes its children).
     pub root_pid: u32,
-    /// Nombre del ejecutable raiz (sin .exe).
+    /// Root executable name (without .exe).
     pub name: String,
-    /// PIDs que realmente tienen sesion de audio.
+    /// PIDs that actually have an audio session.
     pub audio_pids: Vec<u32>,
     pub active: bool,
-    /// Pico instantaneo 0.0..1.0 (suena si es > 0).
+    /// Instantaneous peak 0.0..1.0 (audible if > 0).
     pub peak: f32,
 }
 
-/// Procesos que no se consideran "la app": al subir por el arbol se frena antes de ellos.
+/// Processes that are not considered "the app": when walking up the tree, it stops before them.
 const STOP_AT: &[&str] = &[
     "explorer", "services", "svchost", "wininit", "winlogon", "cmd", "powershell", "pwsh",
     "conhost", "windowsterminal", "openconsole", "claude", "code", "system", "smss", "csrss",
@@ -72,9 +72,9 @@ fn root_of(pid: u32, table: &HashMap<u32, (u32, String)>) -> u32 {
     cur
 }
 
-/// Silencia (o devuelve el sonido de) las sesiones de audio de estos procesos en la PC.
-/// La captura por proceso NO se ve afectada: el audio sigue llegando al motor aunque
-/// no suene por los parlantes/auriculares de la PC. Devuelve cuantas sesiones se cambiaron.
+/// Mutes (or unmutes) the audio sessions of these processes on the PC.
+/// Per-process capture is NOT affected: audio keeps reaching the engine even if
+/// it does not play through the PC speakers/headphones. Returns how many sessions were changed.
 pub fn set_apps_mute(pids: &[u32], mute: bool) -> Result<usize> {
     let mut changed = 0;
     unsafe {
@@ -117,7 +117,7 @@ pub fn list_audio_apps() -> Result<Vec<AppInfo>> {
             for si in 0..en_s.GetCount()? {
                 let Ok(ctl) = en_s.GetSession(si) else { continue };
                 let Ok(c2) = ctl.cast::<IAudioSessionControl2>() else { continue };
-                // S_OK = sesion de sonidos del sistema; S_FALSE (tambien "exito") = app normal
+                // S_OK = system sounds session; S_FALSE (also "success") = normal app
                 if c2.IsSystemSoundsSession() == S_OK {
                     continue;
                 }

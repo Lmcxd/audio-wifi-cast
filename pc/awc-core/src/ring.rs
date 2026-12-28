@@ -2,11 +2,11 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Maximo acumulado antes de descartar (100 ms) y lo que se conserva tras descartar (40 ms).
+/// Maximum accumulated before discarding (100 ms) and what is kept after discarding (40 ms).
 const MAX_FRAMES: usize = 4800;
 const KEEP_FRAMES: usize = 1920;
-/// Reserva para absorber que la captura entrega bloques de 10 ms y el mezclador toma 5 ms:
-/// no se empieza a consumir hasta tener este colchon (cuadros) y se vuelve a esperar tras un corte.
+/// Reserve to absorb the fact that capture delivers 10 ms blocks while the mixer takes 5 ms:
+/// consumption does not start until this cushion (frames) is filled, and it waits again after a dropout.
 const PRIME_FRAMES: usize = 480;
 
 struct Inner {
@@ -15,9 +15,9 @@ struct Inner {
     ever_had_data: bool,
 }
 
-/// Buffer de una captura (proceso o entrada) hacia un dispositivo. Cada par tiene su propia
-/// copia de las muestras: una fuente puede alimentar varios dispositivos y las capturas de una
-/// misma fuente no se entremezclan.
+/// Buffer of one capture (process or input) toward one device. Each pair has its own
+/// copy of the samples: one source can feed several devices and the captures of one
+/// source do not get mixed together.
 pub struct RouteBuf {
     inner: Mutex<Inner>,
     pub underruns: AtomicU64,
@@ -33,7 +33,7 @@ impl RouteBuf {
         })
     }
 
-    /// Agrega muestras entrelazadas (L,R,L,R...).
+    /// Appends interleaved samples (L,R,L,R...).
     pub fn push(&self, pcm: &[i16]) {
         let mut g = self.inner.lock().unwrap();
         g.q.extend(pcm.iter().copied());
@@ -45,8 +45,8 @@ impl RouteBuf {
         }
     }
 
-    /// Saca `frames` cuadros en `out` (len >= frames*2). Devuelve true si habia audio de verdad;
-    /// si falta, rellena con ceros y cuenta un corte.
+    /// Pulls `frames` frames into `out` (len >= frames*2). Returns true if there was real audio;
+    /// if it is missing, fills with zeros and counts a dropout.
     pub fn pop(&self, frames: usize, out: &mut [i16]) -> bool {
         let need = frames * 2;
         let mut g = self.inner.lock().unwrap();
@@ -77,11 +77,11 @@ impl RouteBuf {
     }
 }
 
-/// Una ruta fuente -> dispositivo: un `RouteBuf` por captura de la fuente, que se suman.
+/// A source -> device route: one `RouteBuf` per capture of the source, which are summed.
 pub struct RouteMix {
     pub gain: f32,
     parts: Vec<(u64, Arc<RouteBuf>)>,
-    /// cortes y desbordes de capturas que ya salieron (los contadores no retroceden)
+    /// dropouts and overflows from captures that already left (the counters never go backwards)
     old_underruns: u64,
     old_overflows: u64,
 }
@@ -91,14 +91,14 @@ impl RouteMix {
         Self { gain, parts: Vec::new(), old_underruns: 0, old_overflows: 0 }
     }
 
-    /// Crea el buffer para la captura `id`; hay que agregarlo a sus destinos.
+    /// Creates the buffer for capture `id`; it must be added to its destinations.
     pub fn add(&mut self, id: u64) -> Arc<RouteBuf> {
         let b = RouteBuf::new();
         self.parts.push((id, b.clone()));
         b
     }
 
-    /// Quita el buffer de la captura `id`.
+    /// Removes the buffer of capture `id`.
     pub fn remove(&mut self, id: u64) {
         let (mut u, mut o) = (0, 0);
         self.parts.retain(|(i, b)| {
@@ -117,8 +117,8 @@ impl RouteMix {
         &self.parts
     }
 
-    /// Saca `frames` cuadros de cada captura y los suma en `acc` con la ganancia de la ruta.
-    /// `tmp` y `acc` miden al menos frames*2.
+    /// Pulls `frames` frames from each capture and sums them into `acc` with the route gain.
+    /// `tmp` and `acc` are at least frames*2.
     pub fn mix_into(&self, frames: usize, tmp: &mut [i16], acc: &mut [i32]) {
         let n = frames * 2;
         for (_, buf) in &self.parts {
@@ -138,7 +138,7 @@ impl RouteMix {
     }
 }
 
-/// Pasa la suma a 16 bits recortando en los extremos.
+/// Converts the sum to 16 bits, clipping at the extremes.
 pub fn saturate(acc: &[i32], out: &mut [i16]) {
     for (o, a) in out.iter_mut().zip(acc) {
         *o = (*a).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
@@ -168,7 +168,7 @@ mod tests {
         a.push(&[1000; PRIME_FRAMES * 2]);
         b.push(&[-200; PRIME_FRAMES * 2]);
         assert!(mix(&m).iter().all(|v| *v == 400));
-        // cada captura avanza a su ritmo: no se entremezclan en un mismo buffer
+        // each capture advances at its own pace: they do not get mixed into one buffer
         assert!(mix(&m).iter().all(|v| *v == 400));
     }
 
@@ -188,7 +188,7 @@ mod tests {
     fn una_captura_sin_datos_o_quitada_no_corta_a_la_otra() {
         let mut m = RouteMix::new(1.0);
         let a = m.add(1);
-        m.add(2); // sin datos (p. ej. fallida)
+        m.add(2); // no data (e.g. failed)
         a.push(&[100; PRIME_FRAMES * 4]);
         assert!(mix(&m).iter().all(|v| *v == 100));
         m.remove(2);
@@ -201,7 +201,7 @@ mod tests {
         let mut m = RouteMix::new(1.0);
         m.add(1).push(&[1; PRIME_FRAMES * 2]);
         for _ in 0..3 {
-            mix(&m); // el tercer pedido encuentra el buffer vacio
+            mix(&m); // the third request finds the buffer empty
         }
         assert_eq!(m.underruns(), 1);
         m.remove(1);

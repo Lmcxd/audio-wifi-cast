@@ -6,7 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
 
-/** Colores y medidas del lenguaje visual "true-black-flat" (igual que el panel de la PC). */
+/** Colors and measures of the "true-black-flat" visual language (same as the PC panel). */
 object Tk {
     const val BG = 0xFF0C0D0F.toInt()
     const val CARD = 0xFF15171A.toInt()
@@ -23,7 +23,7 @@ object Tk {
     const val INK = 0xFF0C0D0F.toInt()
 }
 
-/** Marca: tres barras verticales ascendentes en lima. */
+/** Brand mark: three ascending vertical bars in lime. */
 class BrandMark(ctx: Context) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Tk.LIME }
     override fun onDraw(c: Canvas) {
@@ -43,7 +43,7 @@ class BrandMark(ctx: Context) : View(ctx) {
     }
 }
 
-/** Medidor de nivel segmentado: 24 segmentos planos, lima; los 3 ultimos en ambar. */
+/** Segmented level meter: 24 flat segments, lime; the last 3 in amber. */
 class LevelMeter(ctx: Context) : View(ctx) {
     var level = 0f
         set(v) { val n = v.coerceIn(0f, 1f); if (n != field) { field = n; invalidate() } }
@@ -66,7 +66,7 @@ class LevelMeter(ctx: Context) : View(ctx) {
     }
 }
 
-/** Chevron fino (sin icono de libreria): apunta abajo cerrado, arriba abierto. */
+/** Thin chevron (no library icon): points down when closed, up when open. */
 class Chevron(ctx: Context) : View(ctx) {
     var up = false
         set(v) { if (v != field) { field = v; invalidate() } }

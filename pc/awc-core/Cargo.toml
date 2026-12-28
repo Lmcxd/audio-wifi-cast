@@ -5,7 +5,7 @@ edition = "2021"
 license = "MIT"
 
 [features]
-# grabacion WAV de diagnostico (la usa `awc-cli run --rec-dir`)
+# diagnostic WAV recording (used by `awc-cli run --rec-dir`)
 rec = []
 
 [dependencies]

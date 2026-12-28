@@ -1,5 +1,5 @@
-//! Captura con WASAPI: el audio de UN proceso (loopback por proceso) o un dispositivo de
-//! entrada de Windows (microfono, entrada de linea, placa USB), siempre a 48 kHz estereo.
+//! WASAPI capture: the audio of ONE process (per-process loopback) or a Windows
+//! input device (microphone, line-in, USB card), always at 48 kHz stereo.
 
 use crate::ring::RouteBuf;
 use crate::wav::WavOut;
@@ -32,11 +32,11 @@ use windows::Win32::System::Com::{CoInitializeEx, BLOB, COINIT_MULTITHREADED};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 use windows::Win32::System::Variant::VT_BLOB;
 
-/// Contadores de una fuente, legibles desde fuera.
+/// Counters of a source, readable from outside.
 #[derive(Default)]
 pub struct SourceStats {
     pub frames: AtomicU64,
-    /// Pico (0..32767) desde la ultima lectura.
+    /// Peak (0..32767) since the last read.
     pub peak: AtomicU32,
     pub failed: AtomicBool,
     pub running: AtomicBool,
@@ -48,12 +48,12 @@ pub struct CaptureHandle {
 }
 
 impl CaptureHandle {
-    /// Pide al hilo que termine, sin esperarlo.
+    /// Asks the thread to finish, without waiting for it.
     pub fn signal_stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }
 
-    /// El hilo de captura ya termino (error o panico, si nadie pidio detenerlo).
+    /// The capture thread has already finished (error or panic, if nobody asked to stop it).
     pub fn is_finished(&self) -> bool {
         self.join.as_ref().map_or(true, |j| j.is_finished())
     }
@@ -75,25 +75,25 @@ impl Drop for CaptureHandle {
     }
 }
 
-/// Que se captura.
+/// What to capture.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
-    /// arbol de procesos de este PID (loopback por proceso)
+    /// process tree of this PID (per-process loopback)
     Process(u32),
-    /// dispositivo de entrada de Windows, por id de endpoint
+    /// Windows input device, by endpoint id
     Input(String),
 }
 
-/// Dispositivo de entrada de audio activo.
+/// Active audio input device.
 #[derive(Clone, Debug)]
 pub struct InputInfo {
-    /// id del endpoint de Windows (estable mientras el dispositivo exista)
+    /// Windows endpoint id (stable as long as the device exists)
     pub id: String,
-    /// nombre visible, p. ej. "Microfono (Placa de audio)"
+    /// display name, e.g. "Microphone (Sound card)"
     pub name: String,
-    /// es la entrada predeterminada de Windows
+    /// is the Windows default input
     pub is_default: bool,
-    /// pico instantaneo 0..1 (Windows solo lo mide si alguna app esta capturando)
+    /// instantaneous peak 0..1 (Windows only measures it if some app is capturing)
     pub peak: f32,
 }
 
@@ -104,7 +104,7 @@ fn enumerator() -> Result<IMMDeviceEnumerator> {
     }
 }
 
-/// Lista las entradas de audio activas (microfonos, entradas de linea, placas USB...).
+/// Lists the active audio inputs (microphones, line-ins, USB cards...).
 pub fn list_inputs() -> Result<Vec<InputInfo>> {
     let en = enumerator()?;
     let def_id = unsafe { en.GetDefaultAudioEndpoint(eCapture, eConsole) }
@@ -122,7 +122,7 @@ pub fn list_inputs() -> Result<Vec<InputInfo>> {
         let name = unsafe { dev.OpenPropertyStore(STGM_READ) }
             .and_then(|ps| unsafe { ps.GetValue(&PKEY_Device_FriendlyName) })
             .map(|v| v.to_string())
-            .unwrap_or_else(|_| "Entrada de audio".into());
+            .unwrap_or_else(|_| "Audio input".into());
         let peak = unsafe { dev.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None) }
             .and_then(|m| unsafe { m.GetPeakValue() })
             .unwrap_or(0.0);
@@ -138,7 +138,7 @@ fn activate_input(id: &str) -> Result<IAudioClient> {
     unsafe { dev.Activate::<IAudioClient>(CLSCTX_ALL, None) }
 }
 
-/// Evento de Windows que se cierra solo.
+/// Windows event that closes itself.
 struct Event(HANDLE);
 
 impl Drop for Event {
@@ -151,7 +151,7 @@ impl Drop for Event {
 
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct Handler {
-    /// compartido: si la espera vence, el aviso tardio no debe caer en un handle ya cerrado
+    /// shared: if the wait times out, the late notification must not land on an already closed handle
     event: Arc<Event>,
 }
 
@@ -172,7 +172,7 @@ fn activate_process_loopback(pid: u32) -> Result<IAudioClient> {
             },
         },
     };
-    // ManuallyDrop: el blob apunta a la pila; PropVariantClear no debe liberarlo.
+    // ManuallyDrop: the blob points to the stack; PropVariantClear must not free it.
     let prop = std::mem::ManuallyDrop::new(PROPVARIANT {
         Anonymous: PROPVARIANT_0 {
             Anonymous: std::mem::ManuallyDrop::new(PROPVARIANT_0_0 {
@@ -203,7 +203,7 @@ fn activate_process_loopback(pid: u32) -> Result<IAudioClient> {
     if wait == WAIT_TIMEOUT {
         return Err(Error::new(
             HRESULT::from_win32(ERROR_TIMEOUT.0),
-            "Windows no completo la activacion del loopback en 5 s",
+            "Windows did not complete the loopback activation within 5 s",
         ));
     }
     if wait != WAIT_OBJECT_0 {
@@ -215,7 +215,7 @@ fn activate_process_loopback(pid: u32) -> Result<IAudioClient> {
     if hr != S_OK {
         return Err(hr.into());
     }
-    unk.ok_or_else(|| Error::new(HRESULT(0x8000_4005u32 as i32), "la activacion no devolvio un cliente de audio"))?
+    unk.ok_or_else(|| Error::new(HRESULT(0x8000_4005u32 as i32), "the activation did not return an audio client"))?
         .cast::<IAudioClient>()
 }
 
@@ -229,13 +229,13 @@ fn capture_loop(
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
     let (client, flags) = match &target {
         Target::Process(pid) => (activate_process_loopback(*pid)?, AUDCLNT_STREAMFLAGS_LOOPBACK),
-        // la entrada puede ser mono o de otra frecuencia: Windows la convierte a lo pedido
+        // the input may be mono or at another rate: Windows converts it to what is requested
         Target::Input(id) => (
             activate_input(id)?,
             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
         ),
     };
-    // Formato explicito: 48 kHz, estereo, float32 (el loopback de proceso lo exige).
+    // Explicit format: 48 kHz, stereo, float32 (process loopback requires it).
     let wfx = WAVEFORMATEX {
         wFormatTag: 3,
         nChannels: 2,
@@ -252,7 +252,7 @@ fn capture_loop(
     unsafe { client.Start()? };
     stats.running.store(true, Ordering::Relaxed);
 
-    // la grabacion se abre recien ahora: una captura que no arranca no pisa un archivo anterior
+    // the recording is only opened now: a capture that fails to start does not overwrite a previous file
     let mut rec = rec_path.and_then(WavOut::start);
     let mut pcm: Vec<i16> = Vec::with_capacity(4096);
     while !stop.load(Ordering::Relaxed) {
@@ -293,8 +293,8 @@ fn capture_loop(
     Ok(())
 }
 
-/// Inicia la captura de `target` (arbol de procesos o dispositivo de entrada). Cada bloque capturado se copia a
-/// todos los buffers de `sinks` (uno por ruta).
+/// Starts capturing `target` (process tree or input device). Each captured block is copied to
+/// all the buffers in `sinks` (one per route).
 pub fn spawn_capture(
     name: String,
     target: Target,
@@ -308,11 +308,11 @@ pub fn spawn_capture(
         .name(format!("awc-cap-{name}"))
         .spawn(move || {
             if let Err(e) = capture_loop(target.clone(), sinks, stats.clone(), rec_path, st) {
-                eprintln!("[captura {name} {target:?}] error: {e}");
+                eprintln!("[capture {name} {target:?}] error: {e}");
                 stats.failed.store(true, Ordering::Relaxed);
             }
             stats.running.store(false, Ordering::Relaxed);
         })
-        .expect("no se pudo crear el hilo de captura");
+        .expect("could not create the capture thread");
     CaptureHandle { stop, join: Some(join) }
 }

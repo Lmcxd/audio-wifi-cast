@@ -1,5 +1,5 @@
-// Genera los iconos de la PC a partir de icon.svg usando Edge headless (sin descargar nada).
-// Uso: node make-icons.js   -> escribe en pc/awc-panel/src-tauri/icons y en branding/out
+// Generates the PC icons from icon.svg using headless Edge (nothing to download).
+// Usage: node make-icons.js   -> writes to pc/awc-panel/src-tauri/icons and branding/out
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -25,7 +25,7 @@ const sizes = [16, 24, 32, 48, 64, 128, 256, 512];
 const pngs = {};
 for (const s of sizes) { pngs[s] = render(s); console.log('png', s, fs.statSync(pngs[s]).size, 'bytes'); }
 
-// ICO con entradas PNG (Windows Vista o mas nuevo)
+// ICO with PNG entries (Windows Vista or newer)
 function makeIco(list) {
   const imgs = list.map((s) => fs.readFileSync(pngs[s]));
   const head = Buffer.alloc(6); head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(list.length, 4);
@@ -43,7 +43,7 @@ function makeIco(list) {
 }
 fs.writeFileSync(path.join(out, 'icon.ico'), makeIco([16, 24, 32, 48, 64, 128, 256]));
 
-// copiar a la carpeta de iconos de Tauri (se reemplaza su contenido)
+// copy to Tauri's icons folder (its contents are replaced)
 for (const f of fs.readdirSync(icons)) fs.rmSync(path.join(icons, f), { recursive: true, force: true });
 fs.copyFileSync(path.join(out, 'icon.ico'), path.join(icons, 'icon.ico'));
 fs.copyFileSync(pngs[32], path.join(icons, '32x32.png'));
@@ -51,4 +51,4 @@ fs.copyFileSync(pngs[64], path.join(icons, '64x64.png'));
 fs.copyFileSync(pngs[128], path.join(icons, '128x128.png'));
 fs.copyFileSync(pngs[256], path.join(icons, '128x128@2x.png'));
 fs.copyFileSync(pngs[512], path.join(icons, 'icon.png'));
-console.log('iconos escritos en', icons);
+console.log('icons written to', icons);

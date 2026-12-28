@@ -26,5 +26,5 @@ recordings/
 *.pcm
 branding/out/
 
-# el wrapper de Gradle si se versiona
+# the Gradle wrapper, if versioned
 !android/gradle/wrapper/gradle-wrapper.jar

@@ -1,8 +1,8 @@
-/* Audio WiFi Cast — panel. Estilo "true-black-flat" (negro verdadero, escalones de tono, sin
-   bordes ni sombras en las tarjetas). Color solo en los datos: los medidores de nivel.
-   Cara propia: suelo frio casi negro, medidor segmentado como elemento del producto.
-   Cuenta de la grilla: lienzo = ancho - 248 (lateral) - 2*29 (margen); 4 celdas de KPI iguales;
-   columnas de celulares con minmax(300px,1fr) y gap 14px. */
+/* Audio WiFi Cast — panel. "True-black-flat" style (true black, tonal steps, no
+   borders or shadows on cards). Color only in the data: the level meters.
+   Distinct look: cold near-black ground, segmented meter as the product's signature element.
+   Grid math: canvas = width - 248 (sidebar) - 2*29 (margin); 4 equal KPI cells;
+   phone columns with minmax(300px,1fr) and 14px gap. */
 :root {
   --ground: #0c0d0f;
   --surface: #15171a;
@@ -42,7 +42,7 @@ button, input { font: inherit; color: inherit; }
 
 .app { display: grid; grid-template-columns: 248px 1fr; height: 100vh; }
 
-/* ---------- lateral: marca y apps ---------- */
+/* ---------- sidebar: brand and apps ---------- */
 .side {
   display: flex; flex-direction: column; min-height: 0; padding: 0 14px 18px;
   background: var(--ground); border-right: 1px solid var(--border); overflow-y: auto;
@@ -77,7 +77,7 @@ button, input { font: inherit; color: inherit; }
   font-weight: 600; font-size: 14px;
 }
 
-/* ---------- barra superior ---------- */
+/* ---------- top bar ---------- */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .top {
   display: flex; align-items: center; height: 64px; flex: none; padding: 0 0 0 29px;
@@ -92,7 +92,7 @@ h1 { margin: 0; font-size: var(--fs-title); line-height: 24px; font-weight: 600;
 .switch-label { color: var(--faint); font-size: var(--fs-small); line-height: 15px; }
 .switch-name { font-weight: 500; line-height: 18px; }
 
-/* ---------- lienzo ---------- */
+/* ---------- canvas ---------- */
 .canvas { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 29px 29px; display: flex; flex-direction: column; }
 .notice {
   margin: 0 0 var(--gap); padding: 10px 14px; border-radius: 10px;
@@ -158,20 +158,20 @@ h2.sec { margin: 0 0 12px; font-size: var(--fs-section); line-height: 22px; font
 .vol { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .pct { width: 40px; text-align: right; color: var(--muted); font-size: var(--fs-small); }
 
-/* medidor de nivel segmentado: el elemento propio del producto; el unico color de datos */
+/* segmented level meter: the product's signature element; the only data color */
 .vu { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 8px; }
 .vu i { background: #2a2d33; border-radius: 1px; }
 .vu i.on { background: var(--accent); }
 .vu i.hot { background: var(--warning); }
 
-/* control de volumen */
+/* volume control */
 .slider { position: relative; flex: 1; height: 22px; cursor: pointer; touch-action: none; border-radius: 4px; }
 .slider .track { position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--control); }
 .slider .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: #e6e6e6; }
 .slider .tick { position: absolute; top: 5px; width: 1px; height: 12px; background: #8a8d94; left: 66.667%; }
 .slider .thumb { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; }
 
-/* emparejar */
+/* pairing */
 .pairbox { margin: 0 14px 14px; flex: 0 0 auto; padding: 16px; border-radius: var(--radius-nested); background: var(--raised); display: flex; flex-direction: column; gap: 10px; }
 .pairbox p { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: 17px; }
 .pairbox p b { color: #fff; font-weight: 500; }
@@ -199,7 +199,7 @@ h2.sec { margin: 0 0 12px; font-size: var(--fs-section); line-height: 22px; font
 .ghost {
   position: fixed; z-index: 50; pointer-events: none; width: 224px; background: var(--raised);
   border-radius: var(--radius-nested); padding: 10px; display: flex; align-items: center; gap: 10px;
-  box-shadow: 0 12px 28px rgba(0,0,0,.5); /* taste-skill-ignore: flota mientras se arrastra */
+  box-shadow: 0 12px 28px rgba(0,0,0,.5); /* taste-skill-ignore: floats while dragging */
 }
 .ghost .name { font-weight: 500; }
 .ghost .sub { color: var(--faint); font-size: var(--fs-small); }
@@ -210,7 +210,7 @@ h2.sec { margin: 0 0 12px; font-size: var(--fs-section); line-height: 22px; font
   width: max-content; max-width: min(640px, 90vw);
 }
 
-/* ---------- ventana angosta / telefono: el lateral se pliega a una tira de apps ---------- */
+/* ---------- narrow window / phone: the sidebar collapses to a strip of apps ---------- */
 @media (max-width: 900px) {
   body { overflow: auto; }
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; height: auto; min-height: 100vh; }
@@ -235,7 +235,7 @@ h2.sec { margin: 0 0 12px; font-size: var(--fs-section); line-height: 22px; font
   .tbl-wrap { overflow-x: auto; }
 }
 
-/* ---------- tabla de rutas ---------- */
+/* ---------- routes table ---------- */
 h2.sec.sec-routes { margin-top: 28px; }
 .tbl-wrap { overflow-x: auto; }
 table.routes { width: 100%; border-collapse: collapse; }

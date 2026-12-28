@@ -1,19 +1,19 @@
 package app.audiowificast.receiver
 
-/** Puente JNI hacia la salida de audio Oboe/AAudio (ver cpp/native-lib.cpp). */
+/** JNI bridge to the Oboe/AAudio audio output (see cpp/native-lib.cpp). */
 object NativeAudio {
     init {
         System.loadLibrary("awc")
     }
 
-    /** false si la salida no abrio; igual se reintenta hasta [stop]. */
+    /** false if the output did not open; it keeps retrying until [stop]. */
     external fun start(): Boolean
     external fun stop()
-    /** Hay una salida abierta y sonando. */
+    /** An output is open and playing. */
     external fun isOpen(): Boolean
-    /** Colchon (prefill) en cuadros. */
+    /** Buffer (prefill) in frames. */
     external fun setTargetFrames(frames: Int)
     external fun write(pcm: ShortArray, frames: Int, seq: Int, tsUs: Long): Int
-    /** Si `out` tiene 12 posiciones, out[11] trae el pico (0..32768) desde la lectura anterior. */
+    /** If `out` has 12 slots, out[11] holds the peak (0..32768) since the previous read. */
     external fun getStats(out: LongArray)
 }

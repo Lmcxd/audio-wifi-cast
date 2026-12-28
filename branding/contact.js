@@ -1,4 +1,4 @@
-// Hoja de contacto: los tamaños chicos del icono ampliados x3 para revisarlos a ojo.
+// Contact sheet: the small icon sizes enlarged 3x so they can be checked by eye.
 const fs = require('fs');
 const { execFileSync } = require('child_process');
 const path = require('path');

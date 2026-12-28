@@ -1,5 +1,5 @@
-// Vista previa del icono adaptable de Android (misma geometria que ic_launcher_foreground.xml)
-// con mascara circular, de cuadrado redondeado y la zona segura (66 de 108 dp).
+// Preview of the Android adaptive icon (same geometry as ic_launcher_foreground.xml)
+// with a circular mask, a rounded-square mask and the safe zone (66 of 108 dp).
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -22,8 +22,8 @@ const mono = `<svg viewBox="0 0 108 108" width="216" height="216"><defs><clipPat
   <path d="M18,9 h2 a1,1 0 0 1 1,1 v10 a1,1 0 0 1 -1,1 h-2 a1,1 0 0 1 -1,-1 v-10 a1,1 0 0 1 1,-1 z"/></g></g></svg>`;
 const cap = (t) => `<div style="color:#b4b4b4;font:13px sans-serif;text-align:center;margin-top:6px">${t}</div>`;
 const html = `<body style="margin:0;background:#33363c;display:flex;gap:30px;padding:28px;align-items:flex-start">
-  <div>${icon(circle)}${cap('Circulo')}</div><div>${icon(squircle)}${cap('Cuadrado redondeado')}</div>
-  <div>${full}${cap('Capa completa (gris: zona segura, rojo: circulo)')}</div><div>${mono}${cap('Tema monocromo (Android 13+)')}</div></body>`;
+  <div>${icon(circle)}${cap('Circle')}</div><div>${icon(squircle)}${cap('Rounded square')}</div>
+  <div>${full}${cap('Full layer (gray: safe zone, red: circle)')}</div><div>${mono}${cap('Monochrome theme (Android 13+)')}</div></body>`;
 fs.writeFileSync(path.join(out, 'android-preview.html'), html);
 execFileSync('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', ['--headless=new', '--disable-gpu', '--window-size=1060,340',
   '--force-device-scale-factor=1', '--screenshot=' + path.join(out, 'android-preview.png'), 'file:///' + path.join(out, 'android-preview.html').replace(/\\/g, '/')], { stdio: 'ignore' });

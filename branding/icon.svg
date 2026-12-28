@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- Icono de Audio WiFi Cast: tres barras ascendentes (nivel de audio) en lima sobre casi negro.
-       Barras alineadas a la base; el conjunto queda centrado. -->
+  <!-- Audio WiFi Cast icon: three ascending bars (audio level) in lime on near-black.
+       Bars aligned to the base; the whole shape is centered. -->
   <rect width="1024" height="1024" rx="228" fill="#0c0d0f"/>
   <g fill="#c6f24e" transform="translate(512 512) scale(33) translate(-12 -13)">
     <rect x="3" y="12" width="4" height="9" rx="1"/>

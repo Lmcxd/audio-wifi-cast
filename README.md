@@ -1,84 +1,83 @@
 # audio-wifi-cast
 
-Manda el audio de **aplicaciones concretas** (o de un micrófono / entrada de línea) desde una PC con Windows 11
-a uno o más celulares o tablets Android por WiFi, con la menor demora posible.
+Sends the audio of **specific applications** (or a microphone / line input) from a Windows 11 PC
+to one or more Android phones or tablets over WiFi, with as little delay as possible.
 
-Pensado para streaming: la persona frente a la cámara escucha un video o una app con auriculares sin que
-el micrófono lo vuelva a recoger.
+Built for streaming: the person in front of the camera listens to a video or an app on headphones without
+the microphone picking it up again.
 
-![Panel de control (datos de ejemplo)](docs/panel.png)
+![Control panel (sample data)](docs/panel.png)
 
-## Qué hace
-- Captura por aplicación (WASAPI loopback por proceso) y dispositivos de entrada de Windows.
-- Panel con tarjetas arrastrables: cada celular es una columna; volumen por ruta; mezcla de varias fuentes.
-- Descubrimiento automático y emparejamiento con un código de 6 dígitos; paquetes firmados con HMAC.
-- Receptor Android nativo (Kotlin + Oboe) con colchón anti-cortes adaptable.
+## What it does
+- Per-application capture (per-process WASAPI loopback) and Windows input devices.
+- Panel with draggable cards: each phone is a column; per-route volume; mixing of several sources.
+- Automatic discovery and pairing with a 6-digit code; packets signed with HMAC.
+- Native Android receiver (Kotlin + Oboe) with an adaptive anti-dropout buffer.
 
-## Estado
-Proyecto funcional pero joven. Probado con dos equipos Android a la vez en WiFi de 5 GHz.
+## Status
+Working but young project. Tested with two Android devices at once on 5 GHz WiFi.
 
-Todavía **no hay Releases** publicadas: el instalador de la PC y el APK se compilan desde el código
-(ver [Compilar](#compilar)).
+There are **no published Releases** yet: the PC installer and the APK are built from the source
+(see [Build](#build)).
 
-Limitaciones conocidas:
-- El audio **no va cifrado** (solo firmado) y el emparejamiento es débil: ver [Seguridad](#seguridad).
-- La demora de punta a punta todavía no está medida con instrumental.
-- En WiFi de 2,4 GHz aparecen cortes.
+Known limitations:
+- The audio is **not encrypted** (only signed) and pairing is weak: see [Security](#security).
+- End-to-end delay has not been measured with instruments yet.
+- On 2.4 GHz WiFi there are dropouts.
 
-## Seguridad
-- El audio viaja **sin cifrar**: quien pueda capturar el tráfico de la red puede escucharlo.
-- La PC solo manda audio a una dirección que demuestre tener la clave del celular emparejado, así que un
-  anuncio falso no lo desvía. La app del celular tiene que estar actualizada: las anteriores a este
-  [cambio de protocolo](docs/protocol-v1.md#verificar-la-dirección-alive) dejan de recibir audio.
-- Los paquetes van firmados con una clave que se obtiene al emparejar, pero esa clave depende de un código
-  de solo 6 dígitos. Quien **capture o suplante el emparejamiento** (grabando el intercambio o haciéndose
-  pasar por el celular o la PC) puede probar todos los códigos fuera de línea, deducir la clave y
-  **falsificar audio**.
-- Por eso: **emparejá solo en redes de confianza** y usá el programa en redes de confianza. Si emparejaste
-  en una red dudosa, olvidá el celular y volvé a emparejarlo en una segura.
+## Security
+- The audio travels **unencrypted**: anyone who can capture the network traffic can listen to it.
+- The PC only sends audio to an address that proves it has the paired phone's key, so a fake
+  announcement cannot divert it. The phone app has to be up to date: versions older than this
+  [protocol change](docs/protocol-v1.md#verifying-the-address-alive) stop receiving audio.
+- Packets are signed with a key obtained at pairing, but that key depends on a code of only 6 digits.
+  Anyone who **captures or impersonates the pairing** (by recording the exchange or by posing as the
+  phone or the PC) can try every code offline, work out the key and **forge audio**.
+- Therefore: **pair only on trusted networks** and use the program on trusted networks. If you paired
+  on a doubtful network, forget the phone and pair it again on a safe one.
 
-Detalles en el [protocolo v1](docs/protocol-v1.md#limitaciones-conocidas).
+Details in [protocol v1](docs/protocol-v1.md#known-limitations).
 
-## Estructura
-| Carpeta | Contenido |
+## Layout
+| Folder | Contents |
 |---|---|
-| `pc/` | Motor en Rust (`awc-core`), consola (`awc-cli`), panel Tauri 2 (`awc-panel`) e instalador NSIS |
-| `android/` | App receptora (minSdk 26) |
-| `docs/` | [Protocolo v1](docs/protocol-v1.md) y [guía de uso](docs/guia-instalacion.md) |
-| `tests/` | Cliente de protocolo en Python y utilidad de depuración del panel |
-| `branding/` | Ícono y scripts que generan sus variantes |
+| `pc/` | Rust engine (`awc-core`), console tool (`awc-cli`), Tauri 2 panel (`awc-panel`) and NSIS installer |
+| `android/` | Receiver app (minSdk 26) |
+| `docs/` | [Protocol v1](docs/protocol-v1.md) and [user guide](docs/installation-guide.md) |
+| `tests/` | Python protocol client and panel debugging utility |
+| `branding/` | Icon and scripts that generate its variants |
 
-## Compilar
+## Build
 
 ### PC (Windows 11 x64)
-Requisitos: Rust estable, Visual Studio Build Tools (C++), WebView2.
+Requirements: stable Rust, Visual Studio Build Tools (C++), WebView2.
 ```powershell
 cd pc
 cargo build --release
 ```
-Ejecutables en `pc\target\release\` (`awc-panel.exe`, `awc-cli.exe`). Instalador (requiere NSIS):
+Executables in `pc\target\release\` (`awc-panel.exe`, `awc-cli.exe`). Installer (requires NSIS):
 ```powershell
-.\installer\build-installer.ps1      # la versión sale de tauri.conf.json (o pasá -Version x.y.z)
+.\installer\build-installer.ps1      # the version comes from tauri.conf.json (or pass -Version x.y.z)
 ```
 
 ### Android
-Requisitos: JDK 21, Android SDK 35, NDK 27.3.13750724 y CMake 3.22.1. Definí `ANDROID_HOME`.
-Gradle 8.14.3 lo baja el wrapper incluido (la primera compilación necesita Internet).
+Requirements: JDK 21, Android SDK 35, NDK 27.3.13750724 and CMake 3.22.1. Set `ANDROID_HOME`.
+Gradle 8.14.3 is downloaded by the included wrapper (the first build needs Internet).
 ```powershell
 cd android
-.\gradlew.bat assembleDebug       # en Linux/macOS: ./gradlew (o sh gradlew)
+.\gradlew.bat assembleDebug       # on Linux/macOS: ./gradlew (or sh gradlew)
 ```
-APK de prueba: `android\app\build\outputs\apk\debug\app-debug.apk`.
+Test APK: `android\app\build\outputs\apk\debug\app-debug.apk`.
 
-Para una versión de entrega, creá `android/keystore.properties` (no se versiona) con
-`storeFile`, `storePassword`, `keyAlias` y `keyPassword`, y compilá:
+For a release build, create `android/keystore.properties` (not versioned) with
+`storeFile`, `storePassword`, `keyAlias` and `keyPassword`, and build:
 ```powershell
 .\gradlew.bat assembleRelease
 ```
-APK: `android\app\build\outputs\apk\release\app-release.apk` (sin `keystore.properties` sale como
-`app-release-unsigned.apk`, que Android no deja instalar).
+APK: `android\app\build\outputs\apk\release\app-release.apk` (without `keystore.properties` it comes out as
+`app-release-unsigned.apk`, which Android will not let you install).
 
-## Pruebas
+## Tests
 ```powershell
 cd pc
 cargo test --release
@@ -87,8 +86,8 @@ cargo test --release
 cd android
 .\gradlew.bat testDebugUnitTest
 ```
-La integración continua ([ci.yml](.github/workflows/ci.yml)) compila y prueba la PC en Windows y, en el
-receptor Android, ejecuta `testDebugUnitTest assembleDebug` con JDK 21.
+Continuous integration ([ci.yml](.github/workflows/ci.yml)) builds and tests the PC side on Windows and, for the
+Android receiver, runs `testDebugUnitTest assembleDebug` with JDK 21.
 
-## Licencia
-[MIT](LICENSE). Las dependencias conservan sus propias licencias: ver [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+## License
+[MIT](LICENSE). Dependencies keep their own licenses: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

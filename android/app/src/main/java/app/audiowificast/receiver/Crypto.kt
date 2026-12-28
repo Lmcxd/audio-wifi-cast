@@ -5,16 +5,16 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Funciones criptograficas del protocolo v1 (docs/protocol-v1.md).
- * Archivo PURO: solo usa la biblioteca estandar de la JVM (sin dependencias de Android),
- * asi las pruebas unitarias corren en la PC.
+ * Cryptographic functions of protocol v1 (docs/protocol-v1.md).
+ * PURE file: uses only the JVM standard library (no Android dependencies),
+ * so the unit tests run on the PC.
  */
 object Crypto {
     const val MAGIC = 0xA7
     const val VERSION = 1
     const val HEADER_LEN = 16
     const val SIG_LEN = 8
-    const val MIN_PACKET = 28 // encabezado (16) + firma (8) + al menos 1 cuadro (4)
+    const val MIN_PACKET = 28 // header (16) + signature (8) + at least 1 frame (4)
 
     fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
 
@@ -24,7 +24,7 @@ object Crypto {
         return mac.doFinal(data)
     }
 
-    /** H(k, a, b, ...) = HMAC-SHA256(k, a || 0x00 || b || ...): partes separadas por un byte 0x00. */
+    /** H(k, a, b, ...) = HMAC-SHA256(k, a || 0x00 || b || ...): parts separated by a 0x00 byte. */
     fun h(key: ByteArray, vararg parts: ByteArray): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         parts.forEachIndexed { i, p ->
@@ -36,35 +36,35 @@ object Crypto {
 
     private fun s(text: String) = text.toByteArray(Charsets.UTF_8)
 
-    /** k0 = SHA256("awc1|" + codigo) */
+    /** k0 = SHA256("awc1|" + code) */
     fun k0(code: String): ByteArray = sha256(s("awc1|$code"))
 
-    /** Prueba de la PC: H(k0, "pair", pc_id, n1) */
+    /** PC proof: H(k0, "pair", pc_id, n1) */
     fun pairProof(k0: ByteArray, pcId: String, n1: ByteArray): ByteArray =
         h(k0, s("pair"), s(pcId), n1)
 
-    /** Clave de sesion: K = H(k0, "key", n1, n2) */
+    /** Session key: K = H(k0, "key", n1, n2) */
     fun sessionKey(k0: ByteArray, n1: ByteArray, n2: ByteArray): ByteArray =
         h(k0, s("key"), n1, n2)
 
-    /** Prueba del celular: H(K, "phone", n1, n2) */
+    /** Phone proof: H(K, "phone", n1, n2) */
     fun phoneProof(key: ByteArray, n1: ByteArray, n2: ByteArray): ByteArray =
         h(key, s("phone"), n1, n2)
 
-    /** MAC de olvidar: H(K, "unpair", pc_id) */
+    /** Forget MAC: H(K, "unpair", pc_id) */
     fun unpairMac(key: ByteArray, pcId: String): ByteArray = h(key, s("unpair"), s(pcId))
 
-    /** MAC del desafio de direccion que manda la PC: H(K, "alive-req", pc_id, n, ip) */
+    /** MAC of the address challenge sent by the PC: H(K, "alive-req", pc_id, n, ip) */
     fun aliveRequestMac(key: ByteArray, pcId: String, n: ByteArray, ip: String): ByteArray =
         h(key, s("alive-req"), s(pcId), n, s(ip))
 
-    /** Respuesta del celular al desafio: H(K, "alive", n, ip) */
+    /** Phone's reply to the challenge: H(K, "alive", n, ip) */
     fun aliveMac(key: ByteArray, n: ByteArray, ip: String): ByteArray = h(key, s("alive"), n, s(ip))
 
     /**
-     * Decide si se contesta un desafio de direccion y con que MAC (null = no contestar). Solo si se
-     * esta emparejado (`key`) con esa PC, el pedido viene firmado y `ip` es una direccion propia:
-     * asi un intermediario que anuncia nuestro id con su IP no puede reenviarnos el desafio.
+     * Decides whether to answer an address challenge and with which MAC (null = do not answer). Only if
+     * we are paired (`key`) with that PC, the request is signed and `ip` is one of our own addresses:
+     * this way a middleman announcing our id with its IP cannot forward the challenge to us.
      */
     fun aliveReply(
         key: ByteArray?, pairedPc: String, pc: String, ip: String, n: ByteArray?, mac: ByteArray?,
@@ -76,10 +76,10 @@ object Crypto {
         return aliveMac(key, n, ip)
     }
 
-    /** Comparacion en tiempo constante. */
+    /** Constant-time comparison. */
     fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)
 
-    /** Firma de paquete de audio: HMAC(K, encabezado(16) || PCM)[0..8]. `len` = largo de encabezado+PCM. */
+    /** Audio packet signature: HMAC(K, header(16) || PCM)[0..8]. `len` = length of header+PCM. */
     fun signature(key: ByteArray, buf: ByteArray, len: Int): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key, "HmacSHA256"))
@@ -87,7 +87,7 @@ object Crypto {
         return mac.doFinal().copyOfRange(0, SIG_LEN)
     }
 
-    /** Arma un paquete completo (encabezado + PCM + firma). Lo usan las pruebas (la PC tiene su propia version). */
+    /** Builds a complete packet (header + PCM + signature). Used by the tests (the PC has its own version). */
     fun buildPacket(key: ByteArray, seq: Long, tsUs: Long, pcm: ByteArray): ByteArray {
         val total = HEADER_LEN + pcm.size + SIG_LEN
         val out = ByteArray(total)
@@ -104,7 +104,7 @@ object Crypto {
 
     enum class PacketCheck { OK, BAD_FORMAT, BAD_SIGNATURE }
 
-    /** Verifica magic, version, longitud (>= 28) y firma (tiempo constante). */
+    /** Verifies magic, version, length (>= 28) and signature (constant time). */
     fun verifyPacket(key: ByteArray, buf: ByteArray, len: Int): PacketCheck {
         if (len < MIN_PACKET) return PacketCheck.BAD_FORMAT
         if ((buf[0].toInt() and 0xff) != MAGIC || (buf[1].toInt() and 0xff) != VERSION) return PacketCheck.BAD_FORMAT
@@ -134,7 +134,7 @@ object Crypto {
         return sb.toString()
     }
 
-    /** Devuelve null si el texto no es hex valido (largo par). */
+    /** Returns null if the text is not valid hex (even length). */
     fun unhex(t: String): ByteArray? {
         if (t.length % 2 != 0) return null
         val out = ByteArray(t.length / 2)

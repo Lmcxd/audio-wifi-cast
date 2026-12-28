@@ -1,7 +1,7 @@
-//! Grabacion WAV de diagnostico (feature `rec`, apagada por defecto; la activa `awc-cli` para
-//! `--rec-dir`). Escribe en un hilo propio: quien graba (mezclador o captura) nunca espera al
-//! disco. El encabezado se reescribe cada medio segundo, asi un corte brusco (Ctrl+C) deja un
-//! archivo valido.
+//! Diagnostic WAV recording (feature `rec`, off by default; `awc-cli` enables it for
+//! `--rec-dir`). It writes on its own thread: whoever records (mixer or capture) never waits for the
+//! disk. The header is rewritten every half second, so an abrupt stop (Ctrl+C) leaves a
+//! valid file.
 
 #[cfg(feature = "rec")]
 mod imp {
@@ -11,12 +11,12 @@ mod imp {
     use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
-    /// Bloques en cola antes de empezar a descartar (unos 5 s de paquetes).
+    /// Blocks queued before starting to discard (about 5 s of packets).
     const QUEUE: usize = 1024;
     const PATCH_EVERY: Duration = Duration::from_millis(500);
 
-    /// WAV PCM 16-bit estereo 48 kHz. Al soltarlo se termina de escribir (puede esperar al
-    /// disco: no soltarlo con el mezclador bloqueado).
+    /// 16-bit stereo 48 kHz PCM WAV. Dropping it finishes the write (it may wait for the
+    /// disk: do not drop it while the mixer is blocked).
     pub struct WavOut {
         tx: Option<SyncSender<Vec<i16>>>,
         join: Option<JoinHandle<()>>,
@@ -24,21 +24,21 @@ mod imp {
     }
 
     impl WavOut {
-        /// El archivo lo crea el hilo escritor: esta llamada no toca el disco.
+        /// The writer thread creates the file: this call does not touch the disk.
         pub fn start(path: String) -> Option<Self> {
             let (tx, rx) = sync_channel(QUEUE);
             let join = std::thread::Builder::new()
                 .name("awc-wav".into())
                 .spawn(move || {
                     if let Err(e) = writer(rx, &path) {
-                        eprintln!("[grabacion {path}] error: {e}");
+                        eprintln!("[recording {path}] error: {e}");
                     }
                 })
                 .ok()?;
             Some(Self { tx: Some(tx), join: Some(join), dropped: 0 })
         }
 
-        /// Encola muestras sin bloquear; si el disco no da abasto, se descartan.
+        /// Queues samples without blocking; if the disk cannot keep up, they are dropped.
         pub fn write_i16(&mut self, v: &[i16]) {
             if let Some(tx) = &self.tx {
                 if tx.try_send(v.to_vec()).is_err() {
@@ -50,12 +50,12 @@ mod imp {
 
     impl Drop for WavOut {
         fn drop(&mut self) {
-            self.tx = None; // el escritor vacia la cola y termina
+            self.tx = None; // the writer drains the queue and finishes
             if let Some(j) = self.join.take() {
                 let _ = j.join();
             }
             if self.dropped > 0 {
-                eprintln!("[grabacion] se descartaron {} bloques", self.dropped);
+                eprintln!("[recording] dropped {} blocks", self.dropped);
             }
         }
     }
@@ -77,7 +77,7 @@ mod imp {
         h
     }
 
-    /// Reescribe el encabezado con el largo actual y vuelve al final.
+    /// Rewrites the header with the current length and seeks back to the end.
     fn patch(f: &mut File, bytes: u32) -> std::io::Result<()> {
         f.seek(SeekFrom::Start(0))?;
         f.write_all(&header(bytes))?;
@@ -94,7 +94,7 @@ mod imp {
             match rx.recv_timeout(PATCH_EVERY) {
                 Ok(v) => {
                     let buf: Vec<u8> = v.iter().flat_map(|s| s.to_le_bytes()).collect();
-                    // tope del formato WAV (4 GB)
+                    // WAV format limit (4 GB)
                     if bytes as u64 + buf.len() as u64 <= (u32::MAX - 36) as u64 {
                         f.write_all(&buf)?;
                         bytes += buf.len() as u32;
@@ -121,14 +121,14 @@ mod imp {
             let _ = std::fs::remove_file(&p);
             let mut w = WavOut::start(p.to_string_lossy().into_owned()).unwrap();
             w.write_i16(&[1, -1, 2, -2]);
-            // sin cerrar: el encabezado se actualiza solo
+            // not closed: the header updates itself
             let end = Instant::now() + Duration::from_secs(5);
             loop {
                 let d = std::fs::read(&p).unwrap_or_default();
                 if d.len() == 52 && d[40..44] == 8u32.to_le_bytes() {
                     break;
                 }
-                assert!(Instant::now() < end, "el encabezado no se actualizo");
+                assert!(Instant::now() < end, "the header was not updated");
                 std::thread::sleep(Duration::from_millis(50));
             }
             w.write_i16(&[3, -3]);
@@ -144,7 +144,7 @@ mod imp {
 
 #[cfg(not(feature = "rec"))]
 mod imp {
-    /// Sin la feature `rec` no se puede construir: no hay grabacion.
+    /// Without the `rec` feature it cannot be built: there is no recording.
     pub enum WavOut {}
 
     impl WavOut {

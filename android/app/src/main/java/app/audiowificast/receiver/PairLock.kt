@@ -1,19 +1,19 @@
 package app.audiowificast.receiver
 
 /**
- * Freno a la fuerza bruta del codigo de emparejamiento: cada ronda de [maxFails] fallos bloquea el
- * doble que la anterior (30 s, 60, 120... hasta 1 h). Solo se reinicia con [reset] (emparejamiento
- * exitoso u "Olvidar PC" en el celular). Archivo PURO (sin Android) para poder probarlo en la PC.
+ * Brute-force brake for the pairing code: each round of [maxFails] failures locks for
+ * twice as long as the previous one (30 s, 60, 120... up to 1 h). Only reset by [reset] (successful
+ * pairing or "Forget PC" on the phone). PURE file (no Android) so it can be tested on the PC.
  */
 class PairLock(
     private val maxFails: Int = 5,
     private val baseMs: Long = 30_000L,
     private val maxMs: Long = 3_600_000L
 ) {
-    /** Fallos de la ronda en curso. */
+    /** Failures in the current round. */
     var fails = 0
         private set
-    /** Rondas completas (bloqueos aplicados). */
+    /** Completed rounds (locks applied). */
     var rounds = 0
         private set
     private var ips = listOf<String>()
@@ -21,7 +21,7 @@ class PairLock(
     private var lastAttemptAt = 0L
 
     val totalFails: Long get() = rounds.toLong() * maxFails + fails
-    /** IPs de origen de los ultimos intentos fallidos (la mas reciente primero, sin repetir). */
+    /** Source IPs of the latest failed attempts (most recent first, no repeats). */
     val sources: List<String> get() = ips
 
     fun restore(fails: Int, rounds: Int, sources: List<String>) {
@@ -31,8 +31,8 @@ class PairLock(
     }
 
     /**
-     * true si `attempt` es el mismo pedido erroneo reenviado hace poco (la PC repite el datagrama
-     * si la respuesta tarda o se pierde): no es otro intento. Si no lo es, lo recuerda.
+     * true if `attempt` is the same wrong request resent a moment ago (the PC repeats the datagram
+     * if the reply is slow or lost): it is not another attempt. If it is not, it remembers it.
      */
     fun isResend(attempt: String, nowMs: Long): Boolean {
         if (attempt == lastAttempt && nowMs - lastAttemptAt < RESEND_WINDOW_MS) return true
@@ -41,7 +41,7 @@ class PairLock(
         return false
     }
 
-    /** Anota un intento fallido. Devuelve cuanto hay que bloquear (ms) si cerro una ronda; si no, 0. */
+    /** Records a failed attempt. Returns how long to lock (ms) if a round closed; otherwise 0. */
     fun fail(ip: String): Long {
         if (ip.isNotEmpty()) ips = (listOf(ip) + ips.filter { it != ip }).take(MAX_SOURCES)
         if (++fails < maxFails) return 0
@@ -57,7 +57,7 @@ class PairLock(
         lastAttempt = ""
     }
 
-    /** Duracion del bloqueo de la ronda `round` (la primera es 1). */
+    /** Lock duration of round `round` (the first is 1). */
     fun durationMs(round: Int): Long {
         if (round <= 0) return 0
         var d = baseMs
@@ -67,8 +67,8 @@ class PairLock(
     }
 
     /**
-     * Lo que queda del bloqueo al volver a abrir la app, a partir del fin guardado en reloj de pared.
-     * Nunca supera la duracion de la ronda (por si el reloj retrocedio).
+     * What remains of the lock when the app is reopened, from the end time saved in wall-clock time.
+     * Never exceeds the round's duration (in case the clock went backwards).
      */
     fun remainingMs(endWallMs: Long, nowWallMs: Long): Long =
         (endWallMs - nowWallMs).coerceIn(0L, durationMs(rounds))

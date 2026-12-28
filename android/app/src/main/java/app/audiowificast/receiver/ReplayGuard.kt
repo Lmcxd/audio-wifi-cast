@@ -3,14 +3,15 @@ package app.audiowificast.receiver
 import java.util.TreeSet
 
 /**
- * Proteccion contra repeticion de audio grabado (docs/protocol-v1.md, seccion 3). Solo recibe paquetes
- * con la firma ya verificada. Acepta un paquete si su ts_us es mayor que el maximo aceptado con la
- * misma clave menos [toleranceUs] (reordenamiento) y no se acepto antes. Tras [reset] con un maximo
- * guardado no hay tolerancia: no se sabe cuales de los anteriores ya sonaron.
+ * Protection against replay of recorded audio (docs/protocol-v1.md, section 3). Only receives packets
+ * whose signature has already been verified. Accepts a packet if its ts_us is greater than the maximum
+ * accepted with the same key minus [toleranceUs] (reordering) and it was not accepted before. After
+ * [reset] with a saved maximum there is no tolerance: it is unknown which earlier ones already played.
  *
- * Si la PC manda horas atrasadas (reloj atrasado y programa reiniciado), sus paquetes quedan
- * rechazados hasta que supere el maximo o hasta volver a emparejar; [blocked] sirve para avisarlo. No se recupera solo a proposito: una
- * grabacion reproducida se veria igual. Archivo PURO (sin Android).
+ * If the PC sends timestamps in the past (clock behind and program restarted), its packets are
+ * rejected until it exceeds the maximum or until pairing is redone; [blocked] is used to report this.
+ * It does not recover on its own, on purpose: a replayed recording would look the same.
+ * PURE file (no Android).
  */
 class ReplayGuard(
     private val toleranceUs: Long = 200_000L,
@@ -20,16 +21,16 @@ class ReplayGuard(
 
     private data class Seen(val ts: Long, val seq: Long)
 
-    /** Aceptados dentro de la ventana de tolerancia. */
+    /** Accepted within the tolerance window. */
     private val seen = TreeSet<Seen>(compareBy<Seen> { it.ts }.thenBy { it.seq })
-    /** Maximo ts_us aceptado (es lo que se persiste). */
+    /** Maximum accepted ts_us (this is what gets persisted). */
     var maxTs = 0L
         private set
     private var floor = 0L
     private var oldSince = -1L
     private var lastOld = -1L
 
-    /** Clave nueva (stored = 0) o arranque de la app con el maximo guardado. */
+    /** New key (stored = 0) or app start with the saved maximum. */
     fun reset(stored: Long = 0L) {
         maxTs = stored
         floor = stored
@@ -51,7 +52,7 @@ class ReplayGuard(
         return Verdict.OK
     }
 
-    /** true si hace rato que solo llegan paquetes viejos. */
+    /** true if for a while now only old packets have been arriving. */
     fun blocked(nowMs: Long): Boolean =
         oldSince >= 0 && lastOld - oldSince >= blockedAfterMs && nowMs - lastOld < blockedAfterMs
 }

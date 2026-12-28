@@ -1,7 +1,7 @@
-//! Almacen persistente de la PC: identidad y celulares emparejados (con su clave).
-//! Archivo: %APPDATA%\audio-wifi-cast\devices.json
-//! Se escribe de forma atomica (temporal + rename). Si existe pero no se puede leer, se guarda
-//! una copia `devices.json.bad` y se avisa (`load_warning`).
+//! Persistent store of the PC: identity and paired phones (with their key).
+//! File: %APPDATA%\audio-wifi-cast\devices.json
+//! It is written atomically (temp file + rename). If it exists but cannot be read, a
+//! copy `devices.json.bad` is kept and a warning is raised (`load_warning`).
 
 use crate::proto;
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct PairedDevice {
     pub name: String,
-    /// clave de sesion K en hex (32 bytes)
+    /// session key K in hex (32 bytes)
     pub key: String,
     pub last_ip: String,
 }
@@ -22,18 +22,18 @@ pub struct PairedDevice {
 pub struct Store {
     pub pc_id: String,
     pub pc_name: String,
-    /// id del celular -> datos
+    /// phone id -> data
     #[serde(default)]
     pub devices: BTreeMap<String, PairedDevice>,
-    /// aviso para el usuario si el archivo existia pero no se pudo leer
+    /// warning for the user if the file existed but could not be read
     #[serde(skip)]
     pub load_warning: Option<String>,
-    /// el archivo ilegible no se pudo copiar: `save` se niega a pisarlo
+    /// the unreadable file could not be copied: `save` refuses to overwrite it
     #[serde(skip)]
     protected: bool,
 }
 
-/// Lee el almacen: Ok(None) si el archivo no existe; Err si existe pero no se puede usar.
+/// Reads the store: Ok(None) if the file does not exist; Err if it exists but cannot be used.
 fn read_store(path: &Path) -> Result<Option<Store>, String> {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -44,7 +44,7 @@ fn read_store(path: &Path) -> Result<Option<Store>, String> {
     serde_json::from_str(text.trim_start_matches('\u{feff}')).map(Some).map_err(|e| e.to_string())
 }
 
-/// Copia un archivo ilegible a `<nombre>.bad` (o `.bad.2`, ...) sin pisar una copia distinta.
+/// Copies an unreadable file to `<name>.bad` (or `.bad.2`, ...) without overwriting a different copy.
 fn backup_bad(path: &Path) -> io::Result<PathBuf> {
     let data = std::fs::read(path)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -61,10 +61,10 @@ fn backup_bad(path: &Path) -> io::Result<PathBuf> {
             Err(e) => return Err(e),
         }
     }
-    Err(io::Error::other("hay demasiadas copias .bad"))
+    Err(io::Error::other("too many .bad copies"))
 }
 
-/// Escribe un archivo completo o nada: primero un temporal al lado y despues rename.
+/// Writes a file completely or not at all: first a temp file next to it, then rename.
 pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -92,8 +92,8 @@ impl Store {
         PathBuf::from(base).join("audio-wifi-cast").join("devices.json")
     }
 
-    /// Carga el almacen (o crea uno nuevo con una identidad aleatoria). Si el archivo existe
-    /// pero no se puede leer, deja el motivo en `load_warning`.
+    /// Loads the store (or creates a new one with a random identity). If the file exists
+    /// but cannot be read, leaves the reason in `load_warning`.
     pub fn load(path: &PathBuf) -> Store {
         let mut s = match read_store(path) {
             Ok(s) => s.unwrap_or_default(),
@@ -101,14 +101,14 @@ impl Store {
                 let mut s = Store::default();
                 s.load_warning = Some(match backup_bad(path) {
                     Ok(bad) => format!(
-                        "no se pudo leer {} ({why}). Quedo una copia en {}; hay que emparejar de nuevo.",
+                        "could not read {} ({why}). A copy was left at {}; pairing must be redone.",
                         path.display(),
                         bad.display()
                     ),
                     Err(e) => {
                         s.protected = true;
                         format!(
-                            "no se pudo leer {} ({why}) ni copiarlo ({e}). No se va a guardar nada para no pisarlo.",
+                            "could not read {} ({why}) nor copy it ({e}). Nothing will be saved so it is not overwritten.",
                             path.display()
                         )
                     }
@@ -127,7 +127,7 @@ impl Store {
 
     pub fn save(&self, path: &PathBuf) -> std::io::Result<()> {
         if self.protected {
-            return Err(io::Error::other("el almacen anterior no se pudo leer ni copiar: no se pisa"));
+            return Err(io::Error::other("the previous store could not be read or copied: not overwriting"));
         }
         write_atomic(path, serde_json::to_string_pretty(self).unwrap().as_bytes())
     }
@@ -150,32 +150,32 @@ mod tests {
 
     #[test]
     fn inexistente_no_avisa_y_guardar_reemplaza() {
-        let d = dir("nuevo");
+        let d = dir("new");
         let p = d.join("devices.json");
         let mut s = Store::load(&p);
         assert!(s.load_warning.is_none());
         s.save(&p).unwrap();
-        s.pc_name = "otra".into();
-        s.save(&p).unwrap(); // reemplaza el existente
-        assert_eq!(Store::load(&p).pc_name, "otra");
-        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1); // sin temporales sueltos
+        s.pc_name = "other".into();
+        s.save(&p).unwrap(); // replaces the existing one
+        assert_eq!(Store::load(&p).pc_name, "other");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1); // no stray temp files
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn ilegible_deja_copia_y_avisa() {
-        let d = dir("roto");
+        let d = dir("broken");
         let p = d.join("devices.json");
-        std::fs::write(&p, b"{roto").unwrap();
+        std::fs::write(&p, b"{broken").unwrap();
         let s = Store::load(&p);
         assert!(s.load_warning.is_some());
-        assert_eq!(std::fs::read(d.join("devices.json.bad")).unwrap(), b"{roto");
-        assert_eq!(std::fs::read(&p).unwrap(), b"{roto"); // cargar no toca el original
-        // un segundo archivo roto distinto no pisa la primera copia
-        std::fs::write(&p, b"{otro").unwrap();
+        assert_eq!(std::fs::read(d.join("devices.json.bad")).unwrap(), b"{broken");
+        assert_eq!(std::fs::read(&p).unwrap(), b"{broken"); // loading does not touch the original
+        // a second, different broken file does not overwrite the first copy
+        std::fs::write(&p, b"{other").unwrap();
         Store::load(&p);
-        assert_eq!(std::fs::read(d.join("devices.json.bad")).unwrap(), b"{roto");
-        assert_eq!(std::fs::read(d.join("devices.json.bad.2")).unwrap(), b"{otro");
+        assert_eq!(std::fs::read(d.join("devices.json.bad")).unwrap(), b"{broken");
+        assert_eq!(std::fs::read(d.join("devices.json.bad.2")).unwrap(), b"{other");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -183,7 +183,7 @@ mod tests {
     fn sin_copia_posible_no_se_pisa() {
         let d = dir("dir");
         let p = d.join("devices.json");
-        std::fs::create_dir_all(&p).unwrap(); // existe pero no se puede leer como archivo
+        std::fs::create_dir_all(&p).unwrap(); // exists but cannot be read as a file
         let s = Store::load(&p);
         assert!(s.load_warning.is_some());
         assert!(s.save(&p).is_err());

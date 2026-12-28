@@ -1,9 +1,9 @@
-//! Verificacion de la direccion de cada celular emparejado (docs/protocol-v1.md, "Alive").
+//! Address verification of each paired phone (docs/protocol-v1.md, "Alive").
 //!
-//! Los anuncios no estan autenticados: cualquiera en la red puede anunciar el id de un celular con
-//! su propia IP. Por eso solo se manda audio a una direccion que contesto el desafio `alive` con
-//! la clave de ese celular. Un anuncio con otra IP no reemplaza a la verificada: solo se prueba
-//! otra cuando la verificada deja de anunciarse o de contestar, y solo la reemplaza si pasa.
+//! Beacons are not authenticated: anyone on the network can announce a phone id with
+//! their own IP. That is why audio is only sent to an address that answered the `alive` challenge with
+//! that phone's key. A beacon with another IP does not replace the verified one: another is only tried
+//! when the verified one stops announcing or responding, and it only replaces it if it passes.
 
 use crate::discovery::{self, Heard, CTRL_PORT};
 use std::collections::HashMap;
@@ -11,30 +11,30 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Cada cuanto se vuelve a verificar la direccion en uso.
+/// How often the address in use is re-verified.
 const REVERIFY: Duration = Duration::from_secs(10);
-/// Espera para reintentar la direccion en uso cuando no contesto.
+/// Wait before retrying the address in use when it did not respond.
 const RETRY_VERIFIED: Duration = Duration::from_secs(1);
-/// Espera para volver a probar una direccion que no paso.
+/// Wait before trying again an address that did not pass.
 const RETRY_OTHER: Duration = Duration::from_secs(2);
-/// Verificaciones fallidas seguidas para dejar de mandar (si ademas dejo de anunciarse, una).
+/// Consecutive failed verifications before stopping sending (one, if it also stopped announcing).
 const MAX_FAILS: u32 = 3;
-/// Direcciones sin verificar que se prueban a la vez por celular.
+/// Unverified addresses tried at once per phone.
 const MAX_PROBES: usize = 8;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LinkStatus {
-    /// hay una direccion por probar y todavia no fallo
+    /// there is an address to try and it has not failed yet
     Verifying,
-    /// se puede mandar audio a esta IP
+    /// audio can be sent to this IP
     Verified(String),
-    /// ninguna direccion paso el desafio (o no hay ninguna)
+    /// no address passed the challenge (or there are none)
     Unverified,
 }
 
 #[derive(Default)]
 struct Try {
-    /// None = probar ya
+    /// None = try now
     next_at: Option<Instant>,
     in_flight: bool,
     failed: bool,
@@ -43,13 +43,13 @@ struct Try {
 struct Active {
     ip: String,
     fails: u32,
-    /// dejo de anunciarse
+    /// stopped announcing
     silent: bool,
-    /// dejo de anunciarse, o ya no dice estar emparejado con esta PC
+    /// stopped announcing, or no longer claims to be paired with this PC
     doubt: bool,
 }
 
-/// Estado de un celular. Es logica pura (la hora llega por parametro).
+/// State of a phone. Pure logic (the time arrives as a parameter).
 #[derive(Default)]
 struct Link {
     active: Option<Active>,
@@ -57,8 +57,8 @@ struct Link {
 }
 
 impl Link {
-    /// `heard`: direcciones que anuncian ahora y si dicen estar emparejadas con esta PC.
-    /// Devuelve las que hay que desafiar ahora (quedan marcadas como en curso).
+    /// `heard`: addresses announcing now and whether they claim to be paired with this PC.
+    /// Returns those to challenge now (they are marked as in progress).
     fn plan(&mut self, now: Instant, heard: &[(String, bool)]) -> Vec<String> {
         let current = self.active.as_ref().map(|a| a.ip.clone());
         self.tries.retain(|ip, t| t.in_flight || current.as_ref() == Some(ip) || heard.iter().any(|(h, _)| h == ip));
@@ -70,10 +70,10 @@ impl Link {
             let doubt = !matches!(entry, Some((_, true)));
             let t = self.tries.entry(a.ip.clone()).or_default();
             if doubt && !a.doubt {
-                t.next_at = None; // no esperar a la proxima verificacion
+                t.next_at = None; // do not wait for the next verification
             }
             a.doubt = doubt;
-            // mientras la direccion en uso este sana no se prueban otras
+            // while the address in use is healthy, no others are tried
             search = doubt || a.fails > 0;
             if !t.in_flight && t.next_at.map_or(true, |n| now >= n) {
                 t.in_flight = true;
@@ -100,7 +100,7 @@ impl Link {
         out
     }
 
-    /// Resultado de un desafio.
+    /// Result of a challenge.
     fn result(&mut self, now: Instant, ip: &str, ok: bool) {
         let Some(t) = self.tries.get_mut(ip) else { return };
         t.in_flight = false;
@@ -117,7 +117,7 @@ impl Link {
         }
         t.next_at = Some(now + if is_active { RETRY_VERIFIED } else { RETRY_OTHER });
         if is_active {
-            let a = self.active.as_mut().expect("hay direccion en uso");
+            let a = self.active.as_mut().expect("there is an address in use");
             a.fails += 1;
             if a.fails >= if a.silent { 1 } else { MAX_FAILS } {
                 self.active = None;
@@ -147,7 +147,7 @@ struct Shared {
 }
 
 impl Shared {
-    /// Aplica un resultado, salvo que el celular ya no este o haya cambiado su clave.
+    /// Applies a result, unless the phone is gone or its key has changed.
     fn finish(&self, id: &str, key: &[u8; 32], ip: &str, ok: bool) {
         let mut links = self.links.lock().unwrap();
         let Some(e) = links.get_mut(id).filter(|e| e.key == *key) else { return };
@@ -159,7 +159,7 @@ impl Shared {
     }
 }
 
-/// Verifica en segundo plano: ninguna llamada espera a la red.
+/// Verifies in the background: no call waits for the network.
 pub struct Verifier {
     pc_id: String,
     ctrl_port: u16,
@@ -175,14 +175,14 @@ impl Verifier {
         Self { pc_id: pc_id.to_string(), ctrl_port, shared: Arc::default() }
     }
 
-    /// Llamar periodicamente por cada celular emparejado: lanza los desafios que tocan y devuelve
-    /// el estado actual.
+    /// Call periodically for each paired phone: launches the challenges that are due and returns
+    /// the current state.
     pub fn poll(&self, id: &str, key: &[u8; 32], heard: &[(String, bool)]) -> LinkStatus {
         let (probes, status) = {
             let mut links = self.shared.links.lock().unwrap();
             let e = links.entry(id.to_string()).or_insert_with(|| Entry { key: *key, link: Link::default() });
             if e.key != *key {
-                *e = Entry { key: *key, link: Link::default() }; // se emparejo de nuevo
+                *e = Entry { key: *key, link: Link::default() }; // paired again
             }
             let probes = e.link.plan(Instant::now(), heard);
             (probes, e.link.status())
@@ -201,7 +201,7 @@ impl Verifier {
         status
     }
 
-    /// Como `poll`, con lo que informa el descubrimiento.
+    /// Like `poll`, with what discovery reports.
     pub fn poll_heard(&self, id: &str, key: &[u8; 32], addrs: &[Heard]) -> LinkStatus {
         let heard: Vec<(String, bool)> = addrs.iter().map(|h| (h.ip.clone(), h.paired_pc == self.pc_id)).collect();
         self.poll(id, key, &heard)
@@ -211,12 +211,12 @@ impl Verifier {
         self.shared.links.lock().unwrap().get(id).map_or(LinkStatus::Unverified, |e| e.link.status())
     }
 
-    /// Olvida los celulares que no cumplen `keep`.
+    /// Forgets the phones that do not satisfy `keep`.
     pub fn retain(&self, keep: impl Fn(&str) -> bool) {
         self.shared.links.lock().unwrap().retain(|id, _| keep(id));
     }
 
-    /// Cambia cada vez que un desafio cambia el estado de algun celular.
+    /// Changes every time a challenge changes the state of some phone.
     pub fn changes(&self) -> u64 {
         self.shared.changes.load(Ordering::Relaxed)
     }
@@ -244,7 +244,7 @@ mod tests {
         Duration::from_secs(s)
     }
 
-    /// Un enlace con REAL ya verificada en `t`.
+    /// A link with REAL already verified at `t`.
     fn ready(t: Instant) -> Link {
         let mut l = Link::default();
         assert_eq!(l.plan(t, &heard(&[REAL])), [REAL]);
@@ -261,7 +261,7 @@ mod tests {
         for s in 1..60 {
             let now = t0 + secs(s);
             for ip in l.plan(now, &heard(&[FAKE, REAL])) {
-                assert_eq!(ip, REAL); // con la direccion sana ni siquiera se prueba la otra
+                assert_eq!(ip, REAL); // with the healthy address, the other one is not even tried
                 l.result(now, &ip, true);
             }
             assert_eq!(l.status(), verified(REAL));
@@ -273,7 +273,7 @@ mod tests {
         let t0 = Instant::now();
         let mut l = Link::default();
         assert_eq!(l.plan(t0, &heard(&[FAKE])), [FAKE]);
-        assert!(l.plan(t0, &heard(&[FAKE])).is_empty()); // una sola en curso por direccion
+        assert!(l.plan(t0, &heard(&[FAKE])).is_empty()); // only one in progress per address
         l.result(t0, FAKE, false);
         assert_eq!(l.status(), LinkStatus::Unverified);
         assert!(l.plan(t0 + secs(1), &heard(&[FAKE])).is_empty());
@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(l.status(), verified(REAL));
         l.result(now, new, true);
         assert_eq!(l.status(), verified(new));
-        l.result(now, REAL, false); // resultado tardio de la anterior
+        l.result(now, REAL, false); // late result of the previous one
         assert_eq!(l.status(), verified(new));
     }
 
@@ -335,9 +335,9 @@ mod tests {
         let mut l = ready(t0);
         let forgot = vec![(REAL.to_string(), false)];
         assert_eq!(l.plan(t0 + secs(1), &forgot), [REAL]);
-        l.result(t0 + secs(1), REAL, true); // era un anuncio falso: sigue
+        l.result(t0 + secs(1), REAL, true); // it was a fake beacon: it stays
         assert_eq!(l.status(), verified(REAL));
-        assert!(l.plan(t0 + secs(2), &forgot).is_empty()); // sin insistir en cada vuelta
+        assert!(l.plan(t0 + secs(2), &forgot).is_empty()); // without insisting on every round
     }
 
     #[test]
@@ -347,7 +347,7 @@ mod tests {
         assert_eq!(Link::default().plan(Instant::now(), &h).len(), MAX_PROBES);
     }
 
-    /// Celular de mentira en loopback: contesta el desafio con `key`.
+    /// Fake phone on loopback: answers the challenge with `key`.
     fn fake_phone(key: [u8; 32]) -> u16 {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.set_read_timeout(Some(secs(10))).unwrap();
@@ -372,7 +372,7 @@ mod tests {
     fn settle(v: &Verifier, key: &[u8; 32]) -> LinkStatus {
         let end = Instant::now() + secs(8);
         loop {
-            let s = v.poll("cel", key, &heard(&["127.0.0.1"]));
+            let s = v.poll("phone", key, &heard(&["127.0.0.1"]));
             if s != LinkStatus::Verifying || Instant::now() > end {
                 return s;
             }
@@ -385,14 +385,14 @@ mod tests {
         let key = [7u8; 32];
         let v = Verifier::with_ctrl_port("pc-test", fake_phone(key));
         let start = Instant::now();
-        assert_eq!(v.poll("cel", &key, &heard(&["127.0.0.1"])), LinkStatus::Verifying);
-        assert!(start.elapsed() < Duration::from_millis(500)); // no espera a la red
+        assert_eq!(v.poll("phone", &key, &heard(&["127.0.0.1"])), LinkStatus::Verifying);
+        assert!(start.elapsed() < Duration::from_millis(500)); // does not wait for the network
         assert_eq!(settle(&v, &key), verified("127.0.0.1"));
         assert!(v.changes() > 0);
-        // con otra clave se empieza de cero y el celular no contesta
+        // with another key it starts from scratch and the phone does not respond
         assert_eq!(settle(&v, &[8u8; 32]), LinkStatus::Unverified);
         v.retain(|_| false);
-        assert_eq!(v.status("cel"), LinkStatus::Unverified);
+        assert_eq!(v.status("phone"), LinkStatus::Unverified);
     }
 
     #[test]

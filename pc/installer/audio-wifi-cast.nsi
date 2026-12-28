@@ -1,42 +1,42 @@
-; Instalador de Audio WiFi Cast (NSIS 3). Compilar con build-installer.ps1.
-; Instala para todos los usuarios (pide permisos de administrador), crea accesos directos,
-; la regla de entrada del Firewall de Windows (UDP 5003 desde la subred local, redes privadas y de
-; dominio, solo para este programa) y un desinstalador que la borra.
+; Audio WiFi Cast installer (NSIS 3). Build it with build-installer.ps1.
+; Installs for all users (asks for administrator rights), creates shortcuts,
+; the Windows Firewall inbound rule (UDP 5003 from the local subnet, private and domain
+; networks, for this program only) and an uninstaller that removes it.
 Unicode true
-!define NOMBRE "Audio WiFi Cast"
+!define APPNAME "Audio WiFi Cast"
 !define EXE "awc-panel.exe"
 !define REGUN "Software\Microsoft\Windows\CurrentVersion\Uninstall\AudioWiFiCast"
 !ifndef VERSION
   !define VERSION "0.2.0"
 !endif
-!ifndef EXE_ORIGEN
-  !define EXE_ORIGEN "..\target\release\awc-panel.exe"
+!ifndef EXE_SRC
+  !define EXE_SRC "..\target\release\awc-panel.exe"
 !endif
 
 !include "MUI2.nsh"
 !include "x64.nsh"
 
-Name "${NOMBRE}"
+Name "${APPNAME}"
 OutFile "..\dist\AudioWiFiCast-Setup-${VERSION}.exe"
-InstallDir "$PROGRAMFILES64\${NOMBRE}"
+InstallDir "$PROGRAMFILES64\${APPNAME}"
 InstallDirRegKey HKLM "Software\AudioWiFiCast" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
-BrandingText "${NOMBRE} ${VERSION}"
+BrandingText "${APPNAME} ${VERSION}"
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey /LANG=3082 "ProductName" "${NOMBRE}"
-VIAddVersionKey /LANG=3082 "FileDescription" "Instalador de ${NOMBRE}"
-VIAddVersionKey /LANG=3082 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=3082 "LegalCopyright" "audio-wifi-cast contributors"
+VIAddVersionKey /LANG=1033 "ProductName" "${APPNAME}"
+VIAddVersionKey /LANG=1033 "FileDescription" "Installer for ${APPNAME}"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "audio-wifi-cast contributors"
 
 !define MUI_ICON "..\awc-panel\src-tauri\icons\icon.ico"
 !define MUI_UNICON "..\awc-panel\src-tauri\icons\icon.ico"
 !define MUI_ABORTWARNING
-; el panel se abre a traves del Explorador para que NO herede los permisos de administrador
+; the panel is launched through Explorer so that it does NOT inherit administrator rights
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_FUNCTION AbrirSinElevacion
-!define MUI_FINISHPAGE_RUN_TEXT "Abrir ${NOMBRE} ahora"
+!define MUI_FINISHPAGE_RUN_FUNCTION OpenNonElevated
+!define MUI_FINISHPAGE_RUN_TEXT "Open ${APPNAME} now"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -44,51 +44,51 @@ VIAddVersionKey /LANG=3082 "LegalCopyright" "audio-wifi-cast contributors"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "Spanish"
+!insertmacro MUI_LANGUAGE "English"
 
 Function .onInit
   ${IfNot} ${RunningX64}
-    MessageBox MB_OK|MB_ICONSTOP "${NOMBRE} necesita Windows de 64 bits."
+    MessageBox MB_OK|MB_ICONSTOP "${APPNAME} requires 64-bit Windows."
     Abort
   ${EndIf}
   SetRegView 64
 FunctionEnd
 
-; el Explorador ya corre como el usuario normal: lo que abre no queda elevado
-Function AbrirSinElevacion
+; Explorer already runs as the normal user: whatever it launches is not elevated
+Function OpenNonElevated
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\${EXE}"'
 FunctionEnd
 
-Section "Instalar"
+Section "Install"
   SetRegView 64
   SetShellVarContext all
   SetOutPath "$INSTDIR"
 
-  ; si el programa esta abierto (reinstalacion o actualizacion), se cierra
+  ; if the program is running (reinstall or upgrade), close it
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM ${EXE} /F'
   Pop $0
   Sleep 400
 
-  File "${EXE_ORIGEN}"
+  File "${EXE_SRC}"
   File "..\..\LICENSE"
   File "..\..\THIRD-PARTY-NOTICES.md"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
-  CreateDirectory "$SMPROGRAMS\${NOMBRE}"
-  CreateShortcut "$SMPROGRAMS\${NOMBRE}\${NOMBRE}.lnk" "$INSTDIR\${EXE}"
-  CreateShortcut "$SMPROGRAMS\${NOMBRE}\Desinstalar ${NOMBRE}.lnk" "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$DESKTOP\${NOMBRE}.lnk" "$INSTDIR\${EXE}"
+  CreateDirectory "$SMPROGRAMS\${APPNAME}"
+  CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${EXE}"
+  CreateShortcut "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk" "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${EXE}"
 
-  ; Firewall: que los celulares (anuncios UDP 5003) se vean sin avisos. Solo se abre ese puerto y
-  ; solo desde la subred local. Las respuestas de control (emparejar, olvidar, info) llegan a un
-  ; puerto efimero, pero contestan a un envio unicast de la PC y el Firewall (con estado) las admite.
-  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${NOMBRE} (celulares)"'
+  ; Firewall: so the phones (UDP 5003 announcements) are seen without prompts. Only that port is opened and
+  ; only from the local subnet. Control replies (pair, forget, info) arrive at an
+  ; ephemeral port, but they answer a unicast send from the PC and the (stateful) Firewall allows them.
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${APPNAME} (phones)"'
   Pop $0
-  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${NOMBRE} (celulares)" dir=in action=allow program="$INSTDIR\${EXE}" enable=yes profile=private,domain protocol=UDP localport=5003 remoteip=localsubnet'
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${APPNAME} (phones)" dir=in action=allow program="$INSTDIR\${EXE}" enable=yes profile=private,domain protocol=UDP localport=5003 remoteip=localsubnet'
   Pop $0
 
   WriteRegStr HKLM "Software\AudioWiFiCast" "InstallDir" "$INSTDIR"
-  WriteRegStr HKLM "${REGUN}" "DisplayName" "${NOMBRE}"
+  WriteRegStr HKLM "${REGUN}" "DisplayName" "${APPNAME}"
   WriteRegStr HKLM "${REGUN}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${REGUN}" "Publisher" "audio-wifi-cast"
   WriteRegStr HKLM "${REGUN}" "InstallLocation" "$INSTDIR"
@@ -104,19 +104,19 @@ Section "Uninstall"
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM ${EXE} /F'
   Pop $0
   Sleep 400
-  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${NOMBRE} (celulares)"'
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${APPNAME} (phones)"'
   Pop $0
   Delete "$INSTDIR\${EXE}"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.md"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
-  Delete "$DESKTOP\${NOMBRE}.lnk"
-  Delete "$SMPROGRAMS\${NOMBRE}\${NOMBRE}.lnk"
-  Delete "$SMPROGRAMS\${NOMBRE}\Desinstalar ${NOMBRE}.lnk"
-  RMDir "$SMPROGRAMS\${NOMBRE}"
+  Delete "$DESKTOP\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+  RMDir "$SMPROGRAMS\${APPNAME}"
   DeleteRegKey HKLM "${REGUN}"
   DeleteRegKey HKLM "Software\AudioWiFiCast"
-  ; Los datos del usuario (celulares emparejados y rutas) quedan en %APPDATA%\audio-wifi-cast
-  ; a proposito: si se reinstala, no hay que volver a emparejar.
+  ; The user data (paired phones and routes) stays in %APPDATA%\audio-wifi-cast
+  ; on purpose: if reinstalled, there is no need to pair again.
 SectionEnd

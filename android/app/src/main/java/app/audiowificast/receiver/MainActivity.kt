@@ -32,18 +32,18 @@ import kotlin.math.log10
 import kotlin.math.sin
 
 /**
- * Pantalla del receptor. Inicia el servicio al abrirse (el servicio sigue al salir de la pantalla).
- * Pregunta de la pantalla: "llega audio a este equipo y suena bien?".
+ * Receiver screen. Starts the service when opened (the service keeps running after leaving the screen).
+ * The screen answers one question: "is audio reaching this device, and does it sound good?".
  *
- * Extras de intent, solo en builds depurables (la version de entrega los ignora todos):
- * scripts de prueba: --ei prefill N.
- * Solo depuracion visual (no tocan el estado real): --ez demo true
+ * Intent extras, debuggable builds only (the release build ignores all of them):
+ * test scripts: --ei prefill N.
+ * Visual debugging only (they do not touch the real state): --ez demo true
  *   --es demostracion sinemparejar|bloqueo|emparejado|esperando|cortes   --ez detalles true
- *   --ei anchoDp 360 (dibuja la columna con el ancho de un telefono).
+ *   --ei anchoDp 360 (draws the column at phone width).
  */
 class MainActivity : Activity() {
 
-    /** Lo que la pantalla dibuja. Sale del estado real o, en modo demostracion, de datos de ejemplo. */
+    /** What the screen draws. Comes from the real state or, in demo mode, from sample data. */
     private class Snap(
         val paired: Boolean, val pc: String, val device: String, val code: String, val lock: Int,
         val fails: Long, val failFrom: String,
@@ -92,7 +92,7 @@ class MainActivity : Activity() {
     private lateinit var tvErr: TextView
     private lateinit var kv: List<TextView>
 
-    // ---------- ciclo de vida ----------
+    // ---------- lifecycle ----------
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,17 +103,17 @@ class MainActivity : Activity() {
         readExtras(intent)
         build()
 
-        // Android 13+: permiso de notificaciones en tiempo de ejecucion (el servicio funciona aunque se niegue).
+        // Android 13+: runtime notification permission (the service works even if it is denied).
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         applyControlExtras(intent)
-        startService() // se inicia siempre al abrir
+        startService() // always started on open
     }
 
-    // La pantalla solo se refresca mientras es visible.
+    // The screen only refreshes while it is visible.
     override fun onStart() {
         super.onStart()
         refreshing = true
@@ -141,10 +141,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
-        super.onDestroy() // el servicio NO se detiene al salir de la pantalla
+        super.onDestroy() // the service is NOT stopped when leaving the screen
     }
 
-    /** La actividad es exportada: sin este filtro cualquier app podria manejar el receptor con extras. */
+    /** The activity is exported: without this filter any app could drive the receiver through extras. */
     private val debuggable get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
     private fun readExtras(i: Intent?) {
@@ -156,7 +156,7 @@ class MainActivity : Activity() {
 
     private fun applyControlExtras(i: Intent?) {
         if (!debuggable) return
-        // Control por adb: am start ... --ei prefill 720
+        // Control via adb: am start ... --ei prefill 720
         i?.let {
             if (it.hasExtra("prefill")) ReceiverState.setTarget(it.getIntExtra("prefill", ReceiverState.targetFrames))
         }
@@ -166,7 +166,7 @@ class MainActivity : Activity() {
         ReceiverService.start(this)
     }
 
-    // ---------- piezas de interfaz ----------
+    // ---------- UI pieces ----------
 
     private fun dp(v: Number) = (v.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
 
@@ -212,7 +212,7 @@ class MainActivity : Activity() {
 
     private enum class Kind { PRIMARY, SECONDARY, DANGER }
 
-    /** Pildora de 44 dp: primaria blanca con texto negro, secundaria con trazo gris. */
+    /** 44 dp pill: primary is white with black text, secondary has a gray stroke. */
     private fun pill(text: String, kind: Kind, onClick: () -> Unit) = TextView(this).apply {
         this.text = text
         textSize = 14f
@@ -243,7 +243,7 @@ class MainActivity : Activity() {
         return row to v
     }
 
-    // ---------- construccion ----------
+    // ---------- construction ----------
 
     private fun build() {
         val w = if (demoW > 0) demoW else resources.configuration.screenWidthDp
@@ -268,7 +268,7 @@ class MainActivity : Activity() {
             ins
         }
 
-        // Cabecera: marca + nombre, a la derecha el equipo y su estado.
+        // Header: brand + name, device and its status on the right.
         tvDevice = tv(14f, Tk.TXT, 500).apply { gravity = Gravity.END; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         tvConn = tv(13f, Tk.T2)
         dotConn = dot(Tk.T3)
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(BrandMark(this@MainActivity))
-            addView(tv(20f, Tk.TXT, 600).apply { text = "AWC Receptor"; maxLines = 1 },
+            addView(tv(20f, Tk.TXT, 600).apply { text = "AWC Receiver"; maxLines = 1 },
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) })
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -305,7 +305,7 @@ class MainActivity : Activity() {
                 addView(actions, lp(MATCH_PARENT, WRAP_CONTENT, top = 14))
             }
             val body = object : LinearLayout(this) {
-                // Las dos columnas terminan en el mismo borde inferior: se mide el alto natural mayor.
+                // Both columns end at the same bottom edge: the larger natural height is measured.
                 override fun onMeasure(wSpec: Int, hSpec: Int) {
                     getChildAt(0).layoutParams.height = WRAP_CONTENT
                     getChildAt(1).layoutParams.height = WRAP_CONTENT
@@ -338,29 +338,29 @@ class MainActivity : Activity() {
     private fun buildMainCard(): View {
         val c = card()
 
-        // Sin emparejar: el codigo es lo mas grande.
+        // Unpaired: the code is the largest element.
         tvCode = tv(if (wide) 88f else 64f, Tk.TXT, 600).apply { maxLines = 1; includeFontPadding = false }
         tvLock = tv(14f, Tk.AMBER)
         unpairedBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(tv(14f, Tk.T2).apply { text = "Código de emparejamiento" })
+            addView(tv(14f, Tk.T2).apply { text = "Pairing code" })
             addView(tvCode, lp(WRAP_CONTENT, WRAP_CONTENT, top = 14))
-            addView(tv(16f, Tk.T2).apply { text = "Escribilo en el panel de la PC" }, lp(WRAP_CONTENT, WRAP_CONTENT, top = 14))
+            addView(tv(16f, Tk.T2).apply { text = "Enter it in the PC panel" }, lp(WRAP_CONTENT, WRAP_CONTENT, top = 14))
             addView(tvLock, lp(WRAP_CONTENT, WRAP_CONTENT, top = 8))
         }
 
-        // Emparejado: estado vivo y medidor.
+        // Paired: live status and meter.
         tvPc = tv(20f, Tk.TXT, 600).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         tvLive = tv(14f, Tk.T2)
         tvWarn = tv(13f, Tk.AMBER).apply {
-            text = "Se rechaza audio con hora anterior a la ya recibida (audio repetido, o la PC atrasó su reloj). " +
-                "Si cambiaste la hora de la PC, tocá «Olvidar PC» y volvé a emparejar."
+            text = "Audio with a timestamp older than the one already received is rejected (replayed audio, or the PC set its clock back). " +
+                "If you changed the PC time, tap \u00abForget PC\u00bb and pair again."
             visibility = View.GONE
         }
         dotLive = dot(Tk.T3)
         meter = LevelMeter(this)
         tvBufVal = tv(24f, Tk.TXT, 600)
-        tvBufUnit = tv(13f, Tk.T2).apply { text = "ms de colchón" }
+        tvBufUnit = tv(13f, Tk.T2).apply { text = "ms of buffer" }
         val liveRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -378,7 +378,7 @@ class MainActivity : Activity() {
             addView(tvPc)
             addView(liveRow, lp(WRAP_CONTENT, WRAP_CONTENT, top = 8))
             addView(tvWarn, lp(MATCH_PARENT, WRAP_CONTENT, top = 8))
-            addView(tv(13f, Tk.T2).apply { text = "Nivel de audio" }, lp(WRAP_CONTENT, WRAP_CONTENT, top = 22))
+            addView(tv(13f, Tk.T2).apply { text = "Audio level" }, lp(WRAP_CONTENT, WRAP_CONTENT, top = 22))
             addView(meter, lp(MATCH_PARENT, dp(if (wide) 44 else 36), top = 10))
             addView(fig, lp(WRAP_CONTENT, WRAP_CONTENT, top = 18))
         }
@@ -388,7 +388,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildStrip(): View {
-        val labels = listOf("Paquetes válidos", "Perdidos", "Rechazados", "Cortes")
+        val labels = listOf("Valid packets", "Lost", "Rejected", "Dropouts")
         val vals = labels.map { tv(24f, Tk.TXT, 600).apply { text = "0" } }
         sumVals = vals
         fun cell(i: Int) = LinearLayout(this).apply {
@@ -426,18 +426,18 @@ class MainActivity : Activity() {
     }
 
     private fun buildActions(): View {
-        btnForget = pill("Olvidar PC", Kind.DANGER) {
+        btnForget = pill("Forget PC", Kind.DANGER) {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Olvidar PC")
+                .setTitle("Forget PC")
                 .setMessage(
-                    if (ReceiverState.paired) "¿Olvidar la PC emparejada? Se genera un código nuevo y deberá emparejar de nuevo."
-                    else "¿Reiniciar el bloqueo por intentos fallidos? Se genera un código nuevo."
+                    if (ReceiverState.paired) "Forget the paired PC? A new code is generated and it will have to pair again."
+                    else "Reset the lockout from failed attempts? A new code is generated."
                 )
-                .setPositiveButton("Olvidar") { _, _ -> if (demo == null) { ReceiverState.forget(); refresh() } }
-                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Forget") { _, _ -> if (demo == null) { ReceiverState.forget(); refresh() } }
+                .setNegativeButton("Cancel", null)
                 .show()
         }.apply { background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, null) }
-        btnService = pill("Detener servicio", Kind.SECONDARY) {
+        btnService = pill("Stop service", Kind.SECONDARY) {
             if (demo == null) {
                 if (ReceiverState.serviceRunning) ReceiverService.stop(this) else startService()
                 ui.postDelayed({ refresh() }, 300)
@@ -459,30 +459,30 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
-            addView(tv(16f, Tk.TXT, 600).apply { text = "Detalles" }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(tv(16f, Tk.TXT, 600).apply { text = "Details" }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(tvDetToggle)
             addView(chev, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(8) })
             setOnClickListener { open = !open; applyOpen() }
         }
         c.addView(header, LinearLayout.LayoutParams(MATCH_PARENT, dp(44)))
 
-        // colchon -/+
+        // buffer -/+
         tvTarget = tv(14f, Tk.TXT, 500).apply { gravity = Gravity.CENTER }
         val minus = pill("−", Kind.SECONDARY) { if (demo == null) ReceiverState.setTarget(ReceiverState.targetFrames - ReceiverState.STEP) }
-            .apply { setPadding(0, 0, 0, 0); contentDescription = "Colchón menos" }
+            .apply { setPadding(0, 0, 0, 0); contentDescription = "Buffer less" }
         val plus = pill("+", Kind.SECONDARY) { if (demo == null) ReceiverState.setTarget(ReceiverState.targetFrames + ReceiverState.STEP) }
-            .apply { setPadding(0, 0, 0, 0); contentDescription = "Colchón más" }
+            .apply { setPadding(0, 0, 0, 0); contentDescription = "Buffer more" }
         val bufRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(tv(14f, Tk.T2).apply { text = "Colchón" }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(tv(14f, Tk.T2).apply { text = "Buffer" }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(minus, LinearLayout.LayoutParams(dp(56), dp(44)))
             addView(tvTarget, LinearLayout.LayoutParams(dp(84), WRAP_CONTENT))
             addView(plus, LinearLayout.LayoutParams(dp(56), dp(44)))
         }
 
-        val labels = listOf("Descartados en cola", "Silencio por corte", "Búfer de salida", "Cola de audio", "Paquete", "Jitter",
-            "Modo", "API", "Latencia de Oboe", "Puertos")
+        val labels = listOf("Dropped in queue", "Silence per dropout", "Output buffer", "Audio queue", "Packet", "Jitter",
+            "Mode", "API", "Oboe latency", "Ports")
         val rows = labels.map { kvRow(it) }
         kv = rows.map { it.second }
         tvErr = tv(13f, Tk.ERR_SOFT)
@@ -493,7 +493,7 @@ class MainActivity : Activity() {
             setPadding(dp(22), dp(14), dp(22), dp(14))
             addView(bufRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             if (wide) {
-                // Dos columnas de datos para que el panel abierto entre en la pantalla.
+                // Two data columns so the open panel fits on screen.
                 fun colOf(list: List<Pair<LinearLayout, TextView>>) = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     list.forEach { addView(it.first, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
@@ -518,11 +518,11 @@ class MainActivity : Activity() {
 
     private fun applyOpen() {
         detBody.visibility = if (open) View.VISIBLE else View.GONE
-        tvDetToggle.text = if (open) "Ocultar" else "Mostrar"
+        tvDetToggle.text = if (open) "Hide" else "Show"
         chev.up = open
     }
 
-    // ---------- datos ----------
+    // ---------- data ----------
 
     private fun snapshot(): Snap {
         val now = SystemClock.elapsedRealtime()
@@ -533,13 +533,13 @@ class MainActivity : Activity() {
         if (lastRx < 0) lastRx = st.rx
         if (st.rx != lastRx) { lastRx = st.rx; lastRxAt = now }
         val receiving = running && st.paired && lastRxAt != 0L && now - lastRxAt < 1500
-        // sin salida de audio por mas de medio segundo (una reapertura normal es mas corta)
+        // no audio output for over half a second (a normal reopen is shorter)
         if (!running || NativeAudio.isOpen()) noOutSince = 0L else if (noOutSince == 0L) noOutSince = now
         val noOutput = noOutSince != 0L && now - noOutSince > 500
         val peak = stats[11] / 32768.0
         val frac = if (peak <= 0.0) 0f else ((20 * log10(peak) + 54) / 54).coerceIn(0.0, 1.0).toFloat()
         return Snap(
-            st.paired, st.pcName.ifEmpty { "la PC" }, st.deviceName, st.code, st.lockedSecondsLeft,
+            st.paired, st.pcName.ifEmpty { "the PC" }, st.deviceName, st.code, st.lockedSecondsLeft,
             st.failCount, st.failSources,
             running, receiving, frac, st.rx, st.bad, st.lost, stats[10], stats.copyOf(), st.targetFrames,
             st.pktFrames, st.gapMaxUs, st.gapDevUs, st.error, noOutput, running && st.replayBlocked
@@ -573,11 +573,11 @@ class MainActivity : Activity() {
         return (v + spike).coerceIn(0.05, 1.0).toFloat()
     }
 
-    // ---------- refresco ----------
+    // ---------- refresh ----------
 
     private fun refresh() {
         if (!refreshing) return
-        ui.removeCallbacks(tick) // una sola cadena aunque se llame desde un boton
+        ui.removeCallbacks(tick) // a single chain even when called from a button
         render(snapshot())
         ui.postDelayed(tick, 80)
     }
@@ -590,65 +590,65 @@ class MainActivity : Activity() {
         setT(tvDevice, sn.device)
         val bad = sn.error != null || sn.noOutput
         setDot(dotConn, if (bad) Tk.ERR else if (sn.running) Tk.LIME else Tk.T3)
-        setT(tvConn, if (bad) "Con error" else if (sn.running) "En línea" else "Servicio detenido")
+        setT(tvConn, if (bad) "Error" else if (sn.running) "Online" else "Service stopped")
 
         unpairedBox.visibility = if (sn.paired) View.GONE else View.VISIBLE
         pairedBox.visibility = if (sn.paired) View.VISIBLE else View.GONE
         if (!sn.paired) {
             setT(tvCode, if (sn.code.length == 6) sn.code.substring(0, 3) + " " + sn.code.substring(3) else sn.code)
             val notes = listOfNotNull(
-                if (sn.lock > 0) "Demasiados intentos. Esperá ${waitText(sn.lock)}: el código ya cambió." else null,
-                if (sn.fails > 0) "Intentos fallidos: ${n(sn.fails)}" +
-                    (if (sn.failFrom.isNotEmpty()) ", desde ${sn.failFrom}" else "") + "." else null
+                if (sn.lock > 0) "Too many attempts. Wait ${waitText(sn.lock)}: the code has already changed." else null,
+                if (sn.fails > 0) "Failed attempts: ${n(sn.fails)}" +
+                    (if (sn.failFrom.isNotEmpty()) ", from ${sn.failFrom}" else "") + "." else null
             )
             setT(tvLock, if (notes.isEmpty()) " " else notes.joinToString("\n"))
             tvLock.visibility = if (notes.isNotEmpty()) View.VISIBLE else View.INVISIBLE
         } else {
-            setT(tvPc, "Emparejado con ${sn.pc}")
+            setT(tvPc, "Paired with ${sn.pc}")
             val sounding = sn.receiving && !sn.noOutput
             setDot(dotLive, if (sn.noOutput) Tk.ERR else if (sn.oldAudio) Tk.AMBER else if (sounding) Tk.LIME else Tk.T3)
             setT(tvLive, when {
-                !sn.running -> "Servicio detenido"
-                sn.noOutput -> "Sin salida de audio: reintentando"
-                sn.oldAudio -> "Audio de la PC rechazado"
-                sn.receiving -> "Recibiendo audio"
-                else -> "Esperando audio de la PC"
+                !sn.running -> "Service stopped"
+                sn.noOutput -> "No audio output: retrying"
+                sn.oldAudio -> "Audio from the PC rejected"
+                sn.receiving -> "Receiving audio"
+                else -> "Waiting for audio from the PC"
             })
             tvLive.setTextColor(if (sn.noOutput) Tk.ERR_SOFT else if (sounding) Tk.TXT else Tk.T2)
             tvWarn.visibility = if (sn.oldAudio) View.VISIBLE else View.GONE
             level = if (sounding) maxOf(sn.frac, level - 0.07f) else maxOf(0f, level - 0.07f)
             meter.level = level
-            // colchon en uso: puede ser mayor que el pedido (minimo segun el equipo + ajuste automatico)
+            // buffer in use: may be larger than requested (device minimum + automatic adjustment)
             setT(tvBufVal, ms(if (s.size > 13 && s[13] > 0) s[13] else sn.bufFrames.toLong()))
         }
 
         setT(sumVals[0], n(sn.rx)); setT(sumVals[1], n(sn.lost)); setT(sumVals[2], n(sn.bad)); setT(sumVals[3], n(sn.cuts))
         sumVals[3].setTextColor(if (sn.cuts > 0) Tk.AMBER else Tk.TXT)
 
-        // sin emparejar, "Olvidar PC" aparece si hubo intentos fallidos: es la forma de quitar el bloqueo
+        // when unpaired, "Forget PC" shows if there were failed attempts: it is the way to clear the lockout
         btnForget.visibility = if (sn.paired || sn.fails > 0) View.VISIBLE else View.GONE
-        setT(btnService, if (sn.running) "Detener servicio" else "Iniciar servicio")
+        setT(btnService, if (sn.running) "Stop service" else "Start service")
         setServiceKind(sn.running)
 
         setT(tvTarget, "${ms(sn.bufFrames)} ms")
-        val mode = when (s[5]) { 12L -> "Baja latencia"; 11L -> "Con ahorro de energía"; 10L -> "Normal"; else -> "n/d" }
-        val api = when (s[7]) { 2L -> "AAudio"; 1L -> "OpenSL ES"; else -> "n/d" }
+        val mode = when (s[5]) { 12L -> "Low latency"; 11L -> "Power saving"; 10L -> "Normal"; else -> "n/a" }
+        val api = when (s[7]) { 2L -> "AAudio"; 1L -> "OpenSL ES"; else -> "n/a" }
         val vals = listOf(
-            n(s[1]), "${ms(s[0])} ms", "${s[3]} cuadros (${ms(s[3])} ms)", "${s[2]} cuadros (${ms(s[2])} ms)",
-            "${sn.pktFrames} cuadros", "máx ${sn.gapMax} µs, desv ${"%.0f".format(AR, sn.gapDev)} µs",
-            "$mode, ${if (s[6] == 0L) "exclusivo" else "compartido"}", api,
-            if (s[8] >= 0) "%.1f ms".format(AR, s[8] / 10.0) else "n/d",
-            "UDP ${ReceiverState.AUDIO_PORT} y ${ReceiverState.CTRL_PORT}"
+            n(s[1]), "${ms(s[0])} ms", "${s[3]} frames (${ms(s[3])} ms)", "${s[2]} frames (${ms(s[2])} ms)",
+            "${sn.pktFrames} frames", "max ${sn.gapMax} µs, dev ${"%.0f".format(AR, sn.gapDev)} µs",
+            "$mode, ${if (s[6] == 0L) "exclusive" else "shared"}", api,
+            if (s[8] >= 0) "%.1f ms".format(AR, s[8] / 10.0) else "n/a",
+            "UDP ${ReceiverState.AUDIO_PORT} and ${ReceiverState.CTRL_PORT}"
         )
         vals.forEachIndexed { i, v -> setT(kv[i], v) }
-        val err = sn.error ?: if (sn.noOutput) "no se pudo abrir la salida de audio; reintentando" else null
+        val err = sn.error ?: if (sn.noOutput) "could not open the audio output; retrying" else null
         setT(tvErr, err?.let { "Error: $it" } ?: "")
         tvErr.visibility = if (err != null) View.VISIBLE else View.GONE
     }
 
     private fun waitText(s: Int) = if (s < 60) "$s s" else "${s / 60} min ${s % 60} s"
 
-    /** Iniciar servicio es la unica accion primaria (pildora blanca); Detener es secundaria. */
+    /** Start service is the only primary action (white pill); Stop is secondary. */
     private var serviceKindRunning: Boolean? = null
     private fun setServiceKind(running: Boolean) {
         if (serviceKindRunning == running) return

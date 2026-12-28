@@ -1,4 +1,4 @@
-//! Motor: fuentes (capturas por app) -> rutas (buffers) -> mezclador por dispositivo -> UDP.
+//! Engine: sources (per-app captures) -> routes (buffers) -> per-device mixer -> UDP.
 
 use crate::capture::{spawn_capture, CaptureHandle, SourceStats, Target};
 use crate::proto;
@@ -19,10 +19,10 @@ use windows::Win32::System::Threading::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceSpec {
     pub name: String,
-    /// Procesos a capturar (los que realmente reproducen audio). Windows no incluye a los
-    /// nietos en el "arbol de procesos", asi que se capturan directamente.
+    /// Processes to capture (the ones that actually play audio). Windows does not include
+    /// grandchildren in the "process tree", so they are captured directly.
     pub pids: Vec<u32>,
-    /// Si esta puesto, la fuente es un dispositivo de entrada (id de endpoint) y `pids` se ignora.
+    /// If set, the source is an input device (endpoint id) and `pids` is ignored.
     pub input: Option<String>,
 }
 
@@ -30,8 +30,8 @@ pub struct SourceSpec {
 pub struct DestSpec {
     pub name: String,
     pub addr: String,
-    /// Clave de sesion del emparejamiento: con clave se envia el formato v1 firmado
-    /// (docs/protocol-v1.md); sin clave, el formato viejo sin firma (solo pruebas).
+    /// Pairing session key: with a key, the signed v1 format is sent
+    /// (docs/protocol-v1.md); without a key, the old unsigned format (testing only).
     pub key: Option<[u8; 32]>,
 }
 
@@ -42,12 +42,12 @@ pub struct RouteSpec {
     pub gain: f32,
 }
 
-/// Espera antes de recrear una captura fallida (la ultima se repite).
+/// Wait before recreating a failed capture (the last one repeats).
 const RETRY_DELAYS: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(5)];
-/// Una captura que anduvo este tiempo vuelve a empezar con la espera mas corta.
+/// A capture that ran for this long starts over with the shortest wait.
 const STABLE_AFTER: Duration = Duration::from_secs(10);
 
-/// Espera creciente entre reintentos.
+/// Increasing wait between retries.
 #[derive(Default)]
 struct Retry {
     attempts: usize,
@@ -55,7 +55,7 @@ struct Retry {
 }
 
 impl Retry {
-    /// Se llama mientras la captura esta caida; true cuando toca recrearla.
+    /// Called while the capture is down; true when it is time to recreate it.
     fn due(&mut self, now: Instant) -> bool {
         match self.next_at {
             None => {
@@ -76,13 +76,13 @@ impl Retry {
 enum CapState {
     Starting,
     Running,
-    /// caida, o recreandose despues de una caida
+    /// down, or being recreated after a failure
     Failed,
 }
 
-/// Una captura (un proceso o un dispositivo de entrada) de una fuente.
+/// A capture (a process or an input device) of a source.
 struct Capture {
-    /// identifica sus buffers dentro de cada ruta
+    /// identifies its buffers within each route
     id: u64,
     target: Target,
     sinks: Arc<Mutex<Vec<Arc<RouteBuf>>>>,
@@ -143,7 +143,7 @@ struct Shared {
     rec_dir: Mutex<Option<String>>,
 }
 
-/// Quita de las capturas de la fuente los buffers de una ruta.
+/// Removes a route's buffers from the source's captures.
 fn detach(sources: &BTreeMap<String, SourceEntry>, route: &Route) {
     let Some(se) = sources.get(&route.source) else { return };
     for c in &se.caps {
@@ -151,7 +151,7 @@ fn detach(sources: &BTreeMap<String, SourceEntry>, route: &Route) {
     }
 }
 
-/// Que hay que capturar para una fuente (sin repetidos).
+/// What has to be captured for a source (without duplicates).
 fn targets_of(s: &SourceSpec) -> Vec<Target> {
     match &s.input {
         Some(id) => vec![Target::Input(id.clone())],
@@ -159,21 +159,21 @@ fn targets_of(s: &SourceSpec) -> Vec<Target> {
     }
 }
 
-/// Compara lo que ya se captura con lo pedido: (indices a detener, objetivos a arrancar).
+/// Compares what is already being captured with what is requested: (indices to stop, targets to start).
 fn diff_targets(have: &[Target], want: &[Target]) -> (Vec<usize>, Vec<Target>) {
     let stop = (0..have.len()).filter(|i| !want.contains(&have[*i])).collect();
     let start = want.iter().filter(|t| !have.contains(t)).cloned().collect();
     (stop, start)
 }
 
-/// Archivo de diagnostico de una captura (solo con la feature `rec`).
+/// Diagnostic file of a capture (only with the `rec` feature).
 fn rec_path(dir: Option<&str>, name: &str, target: &Target, retry_id: Option<u64>) -> Option<String> {
     let dir = dir?;
     let pid = match target {
         Target::Process(p) => format!("_{p}"),
         Target::Input(_) => String::new(),
     };
-    // un reintento graba en otro archivo para no pisar lo anterior
+    // a retry records to another file so as not to overwrite the previous one
     let again = retry_id.map(|i| format!("_r{i}")).unwrap_or_default();
     Some(format!("{dir}\\src_{name}{pid}{again}.wav"))
 }
@@ -182,14 +182,14 @@ fn rec_path(dir: Option<&str>, name: &str, target: &Target, retry_id: Option<u64
 pub struct SourceStat {
     pub name: String,
     pub pid: u32,
-    /// al menos una de sus capturas esta andando
+    /// at least one of its captures is running
     pub running: bool,
-    /// ninguna anda y al menos una fallo (se reintenta sola)
+    /// none is running and at least one failed (it retries on its own)
     pub failed: bool,
-    /// algunas andan y otras fallaron
+    /// some are running and others failed
     pub partial: bool,
     pub frames: u64,
-    /// Pico (0..32767) desde la ultima lectura de estadisticas.
+    /// Peak (0..32767) since the last stats read.
     pub peak: u32,
 }
 
@@ -228,9 +228,9 @@ fn now_us() -> u64 {
         .unwrap_or(0)
 }
 
-/// ts_us de la proxima vuelta: el reloj de pared, pero nunca hacia atras. El celular rechaza audio
-/// con hora anterior a la ya aceptada, asi que si Windows atrasa el reloj (p. ej. al sincronizar la
-/// hora) se avanza medio paso por vuelta hasta que el reloj alcance, y el audio no se corta.
+/// ts_us of the next round: the wall clock, but never going backwards. The phone rejects audio
+/// with a timestamp earlier than one already accepted, so if Windows sets the clock back (e.g. when syncing the
+/// time) it advances half a step per round until the clock catches up, and the audio does not cut out.
 fn next_ts(last: u64, now: u64, tick_us: u64) -> u64 {
     now.max(last.saturating_add(tick_us / 2))
 }
@@ -257,7 +257,7 @@ fn mixer_loop(shared: Arc<Shared>) {
     }
     let tick_us = FRAMES_PER_PKT as u64 * 1_000_000 / RATE as u64;
     let tick = Duration::from_micros(tick_us);
-    let mut ts = 0u64; // vive lo que el motor: sobrevive a que un destino se quite y vuelva
+    let mut ts = 0u64; // lives as long as the engine: survives a destination being removed and re-added
     let n = FRAMES_PER_PKT * 2;
     let mut tmp = vec![0i16; n];
     let mut acc = vec![0i32; n];
@@ -270,7 +270,7 @@ fn mixer_loop(shared: Arc<Shared>) {
         next += tick;
         let now = Instant::now();
         if now > next + Duration::from_millis(20) {
-            next = now + tick; // nos atrasamos mucho: no mandar rafagas para "recuperar"
+            next = now + tick; // we fell far behind: do not send bursts to "catch up"
         }
 
         ts = next_ts(ts, now_us(), tick_us);
@@ -318,24 +318,24 @@ impl Engine {
         let h = std::thread::Builder::new()
             .name("awc-mixer".into())
             .spawn(move || mixer_loop(s))
-            .expect("no se pudo crear el hilo mezclador");
+            .expect("could not create the mixer thread");
         Self { shared, mixer: Mutex::new(Some(h)) }
     }
 
-    /// Carpeta donde grabar (WAV por captura `src_<nombre>[_<pid>].wav` y por dispositivo
-    /// `dest_<nombre>.wav`, este ultimo exactamente lo que se envia). Llamar antes de agregar.
+    /// Folder to record into (one WAV per capture `src_<name>[_<pid>].wav` and per device
+    /// `dest_<name>.wav`, the latter being exactly what is sent). Call before adding.
     #[cfg(feature = "rec")]
     pub fn set_record_dir(&self, dir: Option<String>) {
         *self.shared.rec_dir.lock().unwrap() = dir;
     }
 
-    /// Reemplaza el conjunto de fuentes. Solo arranca las capturas nuevas y detiene las que ya
-    /// no se piden (las demas siguen sin cortes) y recrea, con espera creciente, las que
-    /// fallaron: hay que llamarla periodicamente. Quitar una fuente quita sus rutas.
+    /// Replaces the set of sources. Only starts the new captures and stops the ones that are
+    /// no longer requested (the rest keep going without dropouts) and recreates, with increasing wait, the ones that
+    /// failed: it must be called periodically. Removing a source removes its routes.
     pub fn set_sources(&self, specs: &[SourceSpec]) {
         let rec_dir = self.shared.rec_dir.lock().unwrap().clone();
-        // las capturas que salen se detienen recien despues de soltar el lock (esperar su hilo
-        // con el lock tomado frenaria al mezclador)
+        // the captures that leave are only stopped after releasing the lock (waiting for their thread
+        // with the lock held would stall the mixer)
         let mut old: Vec<CaptureHandle> = Vec::new();
         {
             let mut guard = self.shared.state.lock().unwrap();
@@ -367,7 +367,7 @@ impl Engine {
                     }
                     old.push(c.handle);
                 }
-                // recrear las caidas: conservan sus buffers
+                // recreate the failed ones: they keep their buffers
                 for c in &mut entry.caps {
                     if !c.is_dead() {
                         if c.stats.running.load(Ordering::Relaxed) && now.duration_since(c.started) >= STABLE_AFTER {
@@ -405,7 +405,7 @@ impl Engine {
         stop_all(old);
     }
 
-    /// Reemplaza el conjunto de dispositivos destino (ip:puerto UDP).
+    /// Replaces the set of destination devices (UDP ip:port).
     pub fn set_dests(&self, specs: &[DestSpec]) -> Result<(), String> {
         let rec_dir = self.shared.rec_dir.lock().unwrap().clone();
         let mut removed: Vec<DestEntry> = Vec::new();
@@ -427,7 +427,7 @@ impl Engine {
                 }
             }
         }
-        // cerrar sus grabaciones espera al disco: fuera del lock
+        // closing their recordings waits for the disk: do it outside the lock
         drop(removed);
         let mut st = self.shared.state.lock().unwrap();
         for s in specs {
@@ -435,7 +435,7 @@ impl Engine {
                 continue;
             }
             let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("socket: {e}"))?;
-            sock.connect(&s.addr).map_err(|e| format!("destino {} invalido: {e}", s.addr))?;
+            sock.connect(&s.addr).map_err(|e| format!("invalid destination {}: {e}", s.addr))?;
             let wav = rec_dir.as_ref().and_then(|d| WavOut::start(format!("{d}\\dest_{}.wav", s.name)));
             st.dests.insert(
                 s.name.clone(),
@@ -445,12 +445,12 @@ impl Engine {
         Ok(())
     }
 
-    /// Reemplaza el conjunto de rutas. Devuelve avisos (rutas que apuntan a algo inexistente).
+    /// Replaces the set of routes. Returns warnings (routes that point to something nonexistent).
     pub fn set_routes(&self, specs: &[RouteSpec]) -> Vec<String> {
         let mut warn = Vec::new();
         let mut guard = self.shared.state.lock().unwrap();
         let State { sources, dests, .. } = &mut *guard;
-        // quitar rutas que ya no se piden
+        // remove routes that are no longer requested
         for (dn, d) in dests.iter_mut() {
             d.routes.retain(|route| {
                 let keep = specs.iter().any(|r| &r.dest == dn && r.source == route.source);
@@ -460,14 +460,14 @@ impl Engine {
                 keep
             });
         }
-        // agregar / actualizar
+        // add / update
         for r in specs {
             let Some(source) = sources.get(&r.source) else {
-                warn.push(format!("ruta {}->{}: fuente inexistente", r.source, r.dest));
+                warn.push(format!("route {}->{}: nonexistent source", r.source, r.dest));
                 continue;
             };
             let Some(d) = dests.get_mut(&r.dest) else {
-                warn.push(format!("ruta {}->{}: dispositivo inexistente", r.source, r.dest));
+                warn.push(format!("route {}->{}: nonexistent device", r.source, r.dest));
                 continue;
             };
             match d.routes.iter_mut().find(|x| x.source == r.source) {
@@ -519,7 +519,7 @@ impl Engine {
         out
     }
 
-    /// Detiene todo y cierra las grabaciones.
+    /// Stops everything and closes the recordings.
     pub fn shutdown(&self) {
         self.shared.stop.store(true, Ordering::Relaxed);
         if let Some(h) = self.mixer.lock().unwrap().take() {
@@ -534,7 +534,7 @@ impl Engine {
     }
 }
 
-/// Avisa a todas primero y despues espera: asi se detienen en paralelo.
+/// Notifies all of them first and then waits: this way they stop in parallel.
 fn stop_all(handles: Vec<CaptureHandle>) {
     for h in &handles {
         h.signal_stop();
@@ -587,7 +587,7 @@ mod tests {
         let t = 1_000_000_000u64;
         assert_eq!(next_ts(0, t, 5000), t);
         assert_eq!(next_ts(t, t + 5000, 5000), t + 5000);
-        // el reloj retrocede 1 s
+        // the clock goes back 1 s
         let (mut ts, mut now) = (t, t - 1_000_000);
         for _ in 0..400 {
             now += 5000;
@@ -595,7 +595,7 @@ mod tests {
             assert!(n > ts);
             ts = n;
         }
-        assert_eq!(ts, now); // el reloj ya alcanzo
+        assert_eq!(ts, now); // the clock has caught up
     }
 
     #[test]
@@ -603,7 +603,7 @@ mod tests {
         let mut r = Retry::default();
         let mut now = Instant::now();
         for secs in [1u64, 2, 5, 5] {
-            assert!(!r.due(now)); // se agenda
+            assert!(!r.due(now)); // it gets scheduled
             assert!(!r.due(now + Duration::from_millis(secs * 1000 - 1)));
             now += Duration::from_secs(secs);
             assert!(r.due(now));

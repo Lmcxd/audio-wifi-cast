@@ -1,4 +1,4 @@
-//! Protocolo v1 (ver docs/protocol-v1.md): firma de paquetes y calculos de emparejamiento.
+//! Protocolo v1 (see docs/protocol-v1.md): packet signing and pairing computations.
 
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
@@ -12,7 +12,7 @@ pub const MAC_LEN: usize = 8;
 
 /// H(k, a, b, ...) = HMAC-SHA256(k, a || 0x00 || b || 0x00 ...)
 pub fn h(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
-    let mut m = HmacSha256::new_from_slice(key).expect("HMAC acepta cualquier largo de clave");
+    let mut m = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
     for (i, p) in parts.iter().enumerate() {
         if i > 0 {
             m.update(&[0u8]);
@@ -29,37 +29,37 @@ pub fn k0(code: &str) -> [u8; 32] {
     s.finalize().into()
 }
 
-/// Prueba que manda la PC al emparejar: H(k0, "pair", pc_id, n1).
+/// Proof the PC sends when pairing: H(k0, "pair", pc_id, n1).
 pub fn pair_proof(code: &str, pc_id: &str, n1: &[u8; 16]) -> [u8; 32] {
     h(&k0(code), &[b"pair", pc_id.as_bytes(), n1])
 }
 
-/// Clave de sesion: K = H(k0, "key", n1, n2).
+/// Session key: K = H(k0, "key", n1, n2).
 pub fn derive_key(code: &str, n1: &[u8; 16], n2: &[u8; 16]) -> [u8; 32] {
     h(&k0(code), &[b"key", n1, n2])
 }
 
-/// Prueba del celular: H(K, "phone", n1, n2).
+/// Phone proof: H(K, "phone", n1, n2).
 pub fn phone_proof(key: &[u8; 32], n1: &[u8; 16], n2: &[u8; 16]) -> [u8; 32] {
     h(key, &[b"phone", n1, n2])
 }
 
-/// Firma para olvidar: H(K, "unpair", pc_id).
+/// Signature for unpairing: H(K, "unpair", pc_id).
 pub fn unpair_mac(key: &[u8; 32], pc_id: &str) -> [u8; 32] {
     h(key, &[b"unpair", pc_id.as_bytes()])
 }
 
-/// Firma del desafio de direccion que manda la PC: H(K, "alive-req", pc_id, n, ip).
+/// Signature of the address challenge the PC sends: H(K, "alive-req", pc_id, n, ip).
 pub fn alive_request_mac(key: &[u8; 32], pc_id: &str, n: &[u8; 16], ip: &str) -> [u8; 32] {
     h(key, &[b"alive-req", pc_id.as_bytes(), n, ip.as_bytes()])
 }
 
-/// Respuesta del celular al desafio de direccion: H(K, "alive", n, ip).
+/// Phone response to the address challenge: H(K, "alive", n, ip).
 pub fn alive_mac(key: &[u8; 32], n: &[u8; 16], ip: &str) -> [u8; 32] {
     h(key, &[b"alive", n, ip.as_bytes()])
 }
 
-/// Firma de 8 bytes de un paquete de audio: HMAC-SHA256(K, encabezado || PCM)[0..8].
+/// 8-byte signature of an audio packet: HMAC-SHA256(K, header || PCM)[0..8].
 pub fn sign_packet(key: &[u8; 32], header: &[u8], pcm: &[u8]) -> [u8; MAC_LEN] {
     let mut m = HmacSha256::new_from_slice(key).unwrap();
     m.update(header);
@@ -70,7 +70,7 @@ pub fn sign_packet(key: &[u8; 32], header: &[u8], pcm: &[u8]) -> [u8; MAC_LEN] {
     out
 }
 
-/// Arma un paquete de audio v1 completo (encabezado + PCM int16 LE + firma) en `out`.
+/// Builds a complete v1 audio packet (header + int16 LE PCM + signature) en `out`.
 pub fn build_audio_packet(key: &[u8; 32], seq: u32, ts_us: u64, pcm: &[i16], out: &mut Vec<u8>) {
     out.clear();
     out.push(MAGIC);
@@ -87,7 +87,7 @@ pub fn build_audio_packet(key: &[u8; 32], seq: u32, ts_us: u64, pcm: &[i16], out
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
-    getrandom::getrandom(&mut b).expect("sin fuente de azar del sistema");
+    getrandom::getrandom(&mut b).expect("no system randomness source available");
     b
 }
 
@@ -96,7 +96,7 @@ pub fn to_hex(b: &[u8]) -> String {
 }
 
 pub fn from_hex(s: &str) -> Option<Vec<u8>> {
-    // solo digitos hex ASCII: con texto multibyte el corte por bytes de abajo entraria en panico
+    // ASCII hex digits only: with multibyte text the byte slicing below would panic
     if s.len() % 2 != 0 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }

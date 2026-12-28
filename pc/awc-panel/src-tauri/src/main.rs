@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Panel de control de audio-wifi-cast (Tauri 2).
-//! Columnas = celulares, tarjetas = apps con audio y entradas de audio (microfonos, linea). Arrastrar una tarjeta a una columna crea
-//! la ruta app -> celular; cada ruta tiene su volumen. El motor (`awc-core`) hace el resto.
+//! audio-wifi-cast control panel (Tauri 2).
+//! Columns = phones, cards = apps with audio and audio inputs (microphones, line-in). Dragging a card onto a column creates
+//! the app -> phone route; each route has its own volume. The engine (`awc-core`) does the rest.
 
 use awc_core::discovery::{self, Discovery, AUDIO_PORT, BEACON_PORT, CTRL_PORT};
 use awc_core::store::{write_atomic, PairedDevice, Store};
@@ -18,9 +18,9 @@ use tauri::State;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct Route {
-    /// nombre de la app (ejecutable sin .exe), p. ej. "Reproductor"
+    /// app name (executable without .exe), e.g. "Player"
     source: String,
-    /// id del celular
+    /// phone id
     device: String,
     gain: f32,
 }
@@ -29,18 +29,18 @@ struct Hub {
     engine: Engine,
     disc: Option<Discovery>,
     disc_error: Option<String>,
-    /// direcciones verificadas de los celulares emparejados: solo a esas se manda audio
+    /// verified addresses of paired phones: audio is only sent to these
     verifier: Verifier,
     store: Mutex<Store>,
     store_path: PathBuf,
-    /// aviso si el almacen no se pudo leer o guardar al arrancar
+    /// warning if the store could not be read or saved at startup
     store_warning: Option<String>,
     routes: Mutex<Vec<Route>>,
     routes_path: PathBuf,
     apps: Mutex<Vec<AppInfo>>,
-    /// entradas de audio activas (la ruta usa su nombre visible como fuente)
+    /// active audio inputs (the route uses its display name as the source)
     inputs: Mutex<Vec<InputInfo>>,
-    /// pico (0..1) por fuente, de la captura del motor
+    /// peak (0..1) per source, from the engine capture
     peaks: Mutex<BTreeMap<String, f32>>,
 }
 
@@ -50,10 +50,10 @@ impl Hub {
         let routes_path = store_path.with_file_name("routes.json");
         let store = Store::load(&store_path);
         let store_warning = match &store.load_warning {
-            // archivo ilegible: no se reescribe solo; recien al emparejar de nuevo
+            // unreadable file: not rewritten on its own; only when pairing again
             Some(w) => Some(w.clone()),
-            // fija la identidad de esta PC
-            None => store.save(&store_path).err().map(|e| format!("no se pudo guardar {}: {e}", store_path.display())),
+            // pins this PC's identity
+            None => store.save(&store_path).err().map(|e| format!("could not save {}: {e}", store_path.display())),
         };
         let routes: Vec<Route> = std::fs::read_to_string(&routes_path)
             .ok()
@@ -64,7 +64,7 @@ impl Hub {
                 d.set_known(store.devices.keys().cloned());
                 (Some(d), None)
             }
-            Err(e) => (None, Some(format!("no se pudo escuchar el puerto UDP {BEACON_PORT}: {e}"))),
+            Err(e) => (None, Some(format!("could not listen on UDP port {BEACON_PORT}: {e}"))),
         };
         Hub {
             engine: Engine::new(),
@@ -85,14 +85,14 @@ impl Hub {
     fn save_routes(&self) {
         let r = self.routes.lock().unwrap().clone();
         if let Err(e) = write_atomic(&self.routes_path, serde_json::to_string_pretty(&r).unwrap().as_bytes()) {
-            eprintln!("no se pudieron guardar las rutas: {e}");
+            eprintln!("could not save routes: {e}");
         }
     }
 }
 
-/// Lleva al motor al estado que piden las rutas, segun las apps y celulares que hay ahora.
+/// Brings the engine to the state the routes ask for, given the apps and phones present now.
 fn sync(h: &Hub) {
-    // el panel no se ofrece a si mismo (su WebView2 tambien tiene una sesion de audio)
+    // the panel does not offer itself (its WebView2 also has an audio session)
     let mut apps = list_audio_apps().unwrap_or_default();
     apps.retain(|a| !a.name.eq_ignore_ascii_case("awc-panel"));
     *h.apps.lock().unwrap() = apps.clone();
@@ -127,7 +127,7 @@ fn sync(h: &Hub) {
     }
     h.engine.set_sources(&srcs);
 
-    // desafiar las direcciones de los emparejados (en segundo plano: no frena este hilo)
+    // challenge the addresses of paired phones (in the background: does not block this thread)
     h.verifier.retain(|id| store.devices.contains_key(id));
     for id in store.devices.keys() {
         let Some(key) = store.key_of(id) else { continue };
@@ -162,7 +162,7 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
     {
         let mut p = hub.peaks.lock().unwrap();
         for s in &stats.sources {
-            // el motor entrega el pico desde la ultima lectura; se mantiene el mayor reciente
+            // the engine reports the peak since the last read; the recent maximum is kept
             let v = s.peak as f32 / 32767.0;
             let e = p.entry(s.name.clone()).or_insert(0.0);
             *e = if v > *e { v } else { *e * 0.85 + v * 0.15 };
@@ -170,7 +170,7 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
     }
     let peaks = hub.peaks.lock().unwrap().clone();
 
-    // celulares: los que anuncian + los emparejados que no se ven ahora
+    // phones: those advertising + paired ones not seen now
     let seen = hub.disc.as_ref().map(|d| d.devices()).unwrap_or_default();
     let mut devices = Vec::new();
     for i in &seen {
@@ -180,7 +180,7 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
             LinkStatus::Verified(ip) => Some(ip.clone()),
             _ => None,
         };
-        // un anuncio falso no alcanza para tapar a otra direccion que dice estar emparejada
+        // a forged announcement cannot mask another address that claims to be paired
         let claims_us = i.addrs.iter().any(|a| a.paired_pc == store.pc_id);
         let state = if verified_ip.is_some() {
             "paired"
@@ -196,9 +196,9 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
             "other"
         };
         if state == "gone" {
-            continue; // celular no emparejado que dejo de anunciar: se oculta
+            continue; // unpaired phone that stopped advertising: hidden
         }
-        // "link": si ya se puede mandar audio (solo para los emparejados)
+        // "link": whether audio can be sent yet (paired phones only)
         let link = (state == "paired").then(|| match link {
             LinkStatus::Verified(_) => "verified",
             LinkStatus::Verifying => "verifying",
@@ -210,8 +210,8 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
     }
     for (id, d) in &store.devices {
         if !seen.iter().any(|i| &i.id == id) {
-            // sin anuncios hace rato (la red puede filtrar la difusion) pero contestando el desafio:
-            // se le sigue mandando audio, asi que no puede figurar sin conexion
+            // no announcements for a while (the network may filter broadcast) but answering the challenge:
+            // audio keeps being sent, so it cannot show as offline
             devices.push(match hub.verifier.status(id) {
                 LinkStatus::Verified(ip) => {
                     json!({"id": id, "name": d.name, "ip": ip, "online": true, "state": "paired", "link": "verified"})
@@ -228,7 +228,7 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
         })
         .collect();
     for i in &inputs {
-        // Windows solo mide la entrada mientras alguien captura: se usa el mayor de los dos picos
+        // Windows only meters the input while someone is capturing: the larger of the two peaks is used
         let pk = i.peak.max(peaks.get(&i.name).copied().unwrap_or(0.0));
         app_list.push(json!({"name": i.name, "kind": "input", "default": i.is_default, "pid": 0,
             "active": pk > 0.01, "peak": pk, "present": true}));
@@ -259,9 +259,9 @@ fn get_state(hub: State<'_, Arc<Hub>>) -> Value {
             });
             json!({
                 "source": r.source, "device": r.device, "gain": r.gain,
-                // estado de la captura de la fuente; null si el motor no la esta capturando
+                // capture state of the source; null if the engine is not capturing it
                 "capture": capture,
-                // mandando audio de verdad: hay ruta en el motor y la captura anda
+                // actually sending audio: the route exists in the engine and capture is running
                 "live": st.is_some() && matches!(capture, Some("ok") | Some("partial")),
                 "underruns": st.map(|s| s.underruns).unwrap_or(0),
                 "level": peaks.get(&r.source).copied().unwrap_or(0.0),
@@ -300,7 +300,7 @@ fn remove_route(hub: State<'_, Arc<Hub>>, source: String, device: String) {
     sync(&hub);
 }
 
-/// Empareja con el codigo que muestra la pantalla del celular.
+/// Pairs using the code shown on the phone screen.
 #[tauri::command]
 async fn pair_device(hub: State<'_, Arc<Hub>>, id: String, code: String) -> Result<String, String> {
     let info = hub
@@ -308,7 +308,7 @@ async fn pair_device(hub: State<'_, Arc<Hub>>, id: String, code: String) -> Resu
         .as_ref()
         .and_then(|d| d.find(&id))
         .filter(|i| i.online)
-        .ok_or("no veo a ese celular ahora (abri la app receptora)")?;
+        .ok_or("cannot see that phone right now (open the receiver app)")?;
     let (pc_id, pc_name) = {
         let s = hub.store.lock().unwrap();
         (s.pc_id.clone(), s.pc_name.clone())
@@ -321,14 +321,14 @@ async fn pair_device(hub: State<'_, Arc<Hub>>, id: String, code: String) -> Resu
             PairedDevice { name: info.name.clone(), key: proto::to_hex(&key), last_ip: info.ip.clone() },
         );
         if let Err(e) = s.save(&hub.store_path) {
-            return Ok(format!("Emparejado con {}, pero no se pudo guardar: {e}", info.name));
+            return Ok(format!("Paired with {}, but could not save: {e}", info.name));
         }
     }
-    Ok(format!("Emparejado con {}", info.name))
+    Ok(format!("Paired with {}", info.name))
 }
 
-/// Pide al celular que olvide esta PC y borra su clave y sus rutas. Se borra siempre; si el
-/// celular no confirmo, devuelve un aviso para mostrar.
+/// Asks the phone to forget this PC and deletes its key and routes. Deletion always happens; if the
+/// phone did not confirm, returns a warning to display.
 #[tauri::command]
 async fn forget_device(hub: State<'_, Arc<Hub>>, id: String) -> Result<Option<String>, String> {
     let (key, pc_id, last_ip) = {
@@ -337,23 +337,23 @@ async fn forget_device(hub: State<'_, Arc<Hub>>, id: String) -> Result<Option<St
     };
     let told = match (key, last_ip) {
         (Some(k), Some(ip)) => {
-            // la direccion verificada tiene prioridad sobre lo que digan los anuncios
+            // the verified address takes priority over what announcements say
             let (ip, port) = match hub.verifier.status(&id) {
                 LinkStatus::Verified(v) => (v, CTRL_PORT),
                 _ => hub.disc.as_ref().and_then(|d| d.find(&id)).map(|i| (i.ip, i.ctrl_port)).unwrap_or((ip, CTRL_PORT)),
             };
             discovery::unpair(&ip, port, &k, &pc_id)
         }
-        _ => Err("falta la clave en esta PC".to_string()),
+        _ => Err("key missing on this PC".to_string()),
     };
     let mut aviso = told.err().map(|e| {
-        format!("Borrado de esta PC, pero el celular no confirmo ({e}). Si sigue emparejado, toca \"Olvidar PC\" en el celular.")
+        format!("Removed from this PC, but the phone did not confirm ({e}). If it is still paired, tap \"Forget PC\" on the phone.")
     });
     {
         let mut s = hub.store.lock().unwrap();
         s.devices.remove(&id);
         if let Err(e) = s.save(&hub.store_path) {
-            aviso = Some(format!("No se pudo guardar el almacen: {e}"));
+            aviso = Some(format!("Could not save the store: {e}"));
         }
     }
     hub.routes.lock().unwrap().retain(|x| x.device != id);
@@ -375,12 +375,12 @@ fn main() {
                     sync(&h);
                     std::thread::sleep(Duration::from_millis(500));
                 })
-                .expect("no se pudo crear el hilo de sincronizacion");
+                .expect("could not create the sync thread");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![get_state, set_route, remove_route, pair_device, forget_device])
         .build(tauri::generate_context!())
-        .expect("error al construir la app Tauri")
+        .expect("error building the Tauri app")
         .run(move |_app, event| {
             if let tauri::RunEvent::Exit = event {
                 hub_exit.engine.shutdown();

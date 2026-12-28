@@ -24,16 +24,16 @@ import java.nio.ByteOrder
 import kotlin.math.abs
 
 /**
- * Receptor real (protocolo v1): servicio en primer plano que
- *  - emite anuncios cada 1 s (puerto 5003, difusion),
- *  - atiende el control UDP 5006 (pair / unpair / info),
- *  - recibe audio UDP 5004, verifica la firma y lo empuja a NativeAudio.
+ * Real receiver (protocol v1): foreground service that
+ *  - sends beacons every 1 s (port 5003, broadcast),
+ *  - serves UDP control on 5006 (pair / unpair / info),
+ *  - receives UDP audio on 5004, verifies the signature and pushes it to NativeAudio.
  */
 class ReceiverService : Service() {
 
     companion object {
-        const val TAG = "AWC"            // etiqueta general
-        const val TAG_BEACON = "AWCBEACON" // anuncios (para verificar con adb logcat)
+        const val TAG = "AWC"            // general tag
+        const val TAG_BEACON = "AWCBEACON" // beacons (check with adb logcat)
         const val ACTION_STOP = "app.audiowificast.receiver.STOP"
         const val CHANNEL_ID = "awc_receiver"
         const val NOTIF_ID = 1
@@ -68,13 +68,13 @@ class ReceiverService : Service() {
         return START_STICKY
     }
 
-    // ---------------------------------------------------------------- notificacion
+    // ---------------------------------------------------------------- notification
 
     private fun buildNotification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Receptor de audio", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "Audio receiver", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val open = PendingIntent.getActivity(
@@ -87,12 +87,12 @@ class ReceiverService : Service() {
         )
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
         else @Suppress("DEPRECATION") Notification.Builder(this)
-        return b.setContentTitle("AWC receptor activo")
-            .setContentText("Esperando audio de la PC (UDP $AUDIO_PORT_TXT)")
+        return b.setContentTitle("AWC receiver active")
+            .setContentText("Waiting for audio from the PC (UDP $AUDIO_PORT_TXT)")
             .setSmallIcon(R.drawable.ic_stat_awc)
             .setOngoing(true)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "Detener", stop).build())
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .build()
     }
 
@@ -107,7 +107,7 @@ class ReceiverService : Service() {
         }
     }
 
-    // ---------------------------------------------------------------- arranque / parada
+    // ---------------------------------------------------------------- start / stop
 
     private fun startAll() {
         val st = ReceiverState
@@ -124,14 +124,14 @@ class ReceiverService : Service() {
         wifiLock = wm.createWifiLock(mode, "awc:receiver").apply { setReferenceCounted(false); acquire() }
 
         NativeAudio.setTargetFrames(st.targetFrames)
-        // si falla, la parte nativa sigue reintentando; la pantalla lo muestra con isOpen()
-        if (!NativeAudio.start()) Log.e(TAG, "no se pudo abrir la salida de audio; se reintenta")
+        // if it fails, the native side keeps retrying; the screen shows it via isOpen()
+        if (!NativeAudio.start()) Log.e(TAG, "could not open the audio output; retrying")
         running = true
         st.serviceRunning = true
         spawn("awc-beacon") { beaconLoop() }
         spawn("awc-ctrl") { controlLoop() }
         spawn("awc-audio") { audioLoop() }
-        Log.i(TAG, "servicio iniciado id=${st.deviceId} nombre=${st.deviceName} emparejado=${st.paired}")
+        Log.i(TAG, "service started id=${st.deviceId} name=${st.deviceName} paired=${st.paired}")
     }
 
     private fun spawn(name: String, body: () -> Unit) {
@@ -156,13 +156,13 @@ class ReceiverService : Service() {
         wifiLock = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        Log.i(TAG, "servicio detenido")
+        Log.i(TAG, "service stopped")
         super.onDestroy()
     }
 
-    // ---------------------------------------------------------------- anuncio (seccion 1)
+    // ---------------------------------------------------------------- beacon (section 1)
 
-    /** Direcciones de difusion: 255.255.255.255 y la de cada subred IPv4 activa (ip | ~mascara). */
+    /** Broadcast addresses: 255.255.255.255 and that of each active IPv4 subnet (ip | ~mask). */
     private fun broadcastTargets(): List<InetAddress> {
         val out = linkedSetOf<InetAddress>(InetAddress.getByName("255.255.255.255"))
         try {
@@ -173,7 +173,7 @@ class ReceiverService : Service() {
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG_BEACON, "no se pudo listar interfaces: $e")
+            Log.w(TAG_BEACON, "could not list interfaces: $e")
         }
         return out.toList()
     }
@@ -191,25 +191,25 @@ class ReceiverService : Service() {
                         sock.send(DatagramPacket(data, data.size, t, ReceiverState.BEACON_PORT))
                         sent++
                     } catch (e: Exception) {
-                        if (n % 10 == 0) Log.w(TAG_BEACON, "fallo envio a ${t.hostAddress}: $e")
+                        if (n % 10 == 0) Log.w(TAG_BEACON, "send to ${t.hostAddress} failed: $e")
                     }
                 }
                 if (n % 5 == 0) {
-                    Log.i(TAG_BEACON, "anuncio #$n a ${targets.joinToString { it.hostAddress ?: "?" }} " +
-                        "(enviados $sent): ${String(data, Charsets.UTF_8)}")
+                    Log.i(TAG_BEACON, "beacon #$n to ${targets.joinToString { it.hostAddress ?: "?" }} " +
+                        "(sent $sent): ${String(data, Charsets.UTF_8)}")
                 }
                 n++
                 ReceiverState.saveReplay()
                 Thread.sleep(1000)
             }
         } catch (e: InterruptedException) {
-            // salida normal
+            // normal exit
         } finally {
             sock.close()
         }
     }
 
-    // ---------------------------------------------------------------- control (seccion 2)
+    // ---------------------------------------------------------------- control (section 2)
 
     private fun controlLoop() {
         val sock = DatagramSocket(null).apply {
@@ -234,7 +234,7 @@ class ReceiverService : Service() {
                 try {
                     sock.send(DatagramPacket(data, data.size, pkt.address, pkt.port))
                 } catch (e: Exception) {
-                    Log.w(TAG, "no se pudo contestar a ${pkt.address}: $e")
+                    Log.w(TAG, "could not reply to ${pkt.address}: $e")
                 }
             }
         } catch (e: Exception) {
@@ -244,7 +244,7 @@ class ReceiverService : Service() {
         }
     }
 
-    // ---------------------------------------------------------------- audio (seccion 3)
+    // ---------------------------------------------------------------- audio (section 3)
 
     private fun audioLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -273,31 +273,31 @@ class ReceiverService : Service() {
                 val now = System.nanoTime()
                 val len = pkt.length
                 val key = st.key
-                if (key == null) { st.bad++; continue }          // sin emparejar: no se reproduce nada
-                if (len >= buf.size) { st.bad++; continue }      // truncado
+                if (key == null) { st.bad++; continue }          // not paired: nothing is played
+                if (len >= buf.size) { st.bad++; continue }      // truncated
                 if (Crypto.verifyPacket(key, buf, len) != Crypto.PacketCheck.OK) { st.bad++; continue }
                 val pcmBytes = len - Crypto.HEADER_LEN - Crypto.SIG_LEN
                 if (pcmBytes <= 0 || pcmBytes % 4 != 0) { st.bad++; continue }
 
-                // Si cambio el emparejamiento o hubo un silencio largo, se reinicia la secuencia.
+                // If the pairing changed or there was a long silence, the sequence is restarted.
                 if (gen != st.pairGeneration) { gen = st.pairGeneration; expected = -1 }
                 if (lastArrival != 0L && now - lastArrival > 1_000_000_000L) expected = -1
 
                 val seq = Crypto.seqOf(buf)
                 val tsUs = Crypto.tsOf(buf)
                 when (st.checkReplay(key, tsUs, seq)) {
-                    ReplayGuard.Verdict.OLD -> { st.bad++; continue }    // audio repetido o reloj atrasado
+                    ReplayGuard.Verdict.OLD -> { st.bad++; continue }    // replayed audio or clock behind
                     ReplayGuard.Verdict.DUPLICATE -> continue
                     ReplayGuard.Verdict.OK -> {}
                 }
                 if (expected >= 0) {
                     val diff = (seq - expected) and 0xffffffffL
                     if (diff >= 0x80000000L) {
-                        // retroceso chico = repetido / fuera de orden: se ignora; retroceso grande = la PC
-                        // reinicio su secuencia (p. ej. desde 0): se resincroniza sin perder audio
+                        // small step back = repeated / out of order: ignored; large step back = the PC
+                        // restarted its sequence (e.g. from 0): resync without losing audio
                         val back = (expected - seq) and 0xffffffffL
                         if (back <= 1000L) continue
-                    } else if (diff in 1..50_000) st.lost += diff // diferencias enormes: la PC reinicio, no se cuentan
+                    } else if (diff in 1..50_000) st.lost += diff // huge differences: the PC restarted, not counted
                 }
                 expected = (seq + 1) and 0xffffffffL
                 st.rx++

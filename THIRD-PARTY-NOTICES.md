@@ -1,38 +1,38 @@
-# Avisos de terceros
+# Third-party notices
 
-audio-wifi-cast se distribuye bajo la [licencia MIT](LICENSE). Incluye o usa software de terceros, que
-conserva sus propias licencias y derechos de autor. Cuando una licencia ofrece alternativas
-(`A OR B`), se puede elegir cualquiera de ellas.
+audio-wifi-cast is distributed under the [MIT license](LICENSE). It includes or uses third-party software, which
+keeps its own licenses and copyrights. When a license offers alternatives
+(`A OR B`), either of them may be chosen.
 
-La lista de Rust sale de `cargo metadata --filter-platform x86_64-pc-windows-msvc` sobre
-`pc/Cargo.lock`; hay que regenerarla si cambian las dependencias.
+The Rust list comes from `cargo metadata --filter-platform x86_64-pc-windows-msvc` on
+`pc/Cargo.lock`; it must be regenerated if the dependencies change.
 
-## Receptor Android
+## Android receiver
 
-| Componente | Versión | Licencia |
+| Component | Version | License |
 |---|---|---|
 | [Oboe](https://github.com/google/oboe) (com.google.oboe:oboe), Google | 1.9.3 | Apache-2.0 |
-| [Biblioteca estándar de Kotlin](https://github.com/JetBrains/kotlin) (org.jetbrains.kotlin:kotlin-stdlib), JetBrains y colaboradores | 2.1.21 | Apache-2.0 |
-| [JetBrains annotations](https://github.com/JetBrains/java-annotations) (org.jetbrains:annotations, transitiva de Kotlin) | 13.0 | Apache-2.0 |
-| [libc++](https://libcxx.llvm.org) (`libc++_shared.so`, del Android NDK 27.3.13750724), proyecto LLVM | NDK r27 | Apache-2.0 WITH LLVM-exception |
+| [Kotlin standard library](https://github.com/JetBrains/kotlin) (org.jetbrains.kotlin:kotlin-stdlib), JetBrains and contributors | 2.1.21 | Apache-2.0 |
+| [JetBrains annotations](https://github.com/JetBrains/java-annotations) (org.jetbrains:annotations, transitive dependency of Kotlin) | 13.0 | Apache-2.0 |
+| [libc++](https://libcxx.llvm.org) (`libc++_shared.so`, from the Android NDK 27.3.13750724), LLVM project | NDK r27 | Apache-2.0 WITH LLVM-exception |
 
-El texto de Apache-2.0 (con la excepción de LLVM, que solo se aplica a libc++) está al final, en la sección de libc++.
-JUnit (EPL-1.0) se usa solo para las pruebas y no se distribuye en el APK.
+The Apache-2.0 text (with the LLVM exception, which only applies to libc++) is at the end, in the libc++ section.
+JUnit (EPL-1.0) is used only for tests and is not distributed in the APK.
 
-## PC: otros componentes
+## PC: other components
 
-- La biblioteca estándar de Rust se enlaza en los ejecutables (MIT OR Apache-2.0).
-- `webview2-com-sys` enlaza el cargador de Microsoft WebView2 (`WebView2LoaderStatic.lib`), que es de
-  Microsoft y se rige por la licencia del [SDK de WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2),
-  no por la licencia MIT del crate. El motor WebView2 viene instalado con Windows y no se redistribuye.
-- El instalador se genera con [NSIS](https://nsis.sourceforge.io/License) (licencia zlib/libpng; el compresor
-  LZMA, CPL-1.0 con excepción para instaladores).
-- Crates bajo MPL-2.0 (cssparser 0.37.0, dtoa-short 0.3.5, option-ext 0.2.0, selectors 0.38.0): se usan sin modificar; su código
-  fuente está disponible en los enlaces de crates.io de la tabla.
+- The Rust standard library is linked into the executables (MIT OR Apache-2.0).
+- `webview2-com-sys` links the Microsoft WebView2 loader (`WebView2LoaderStatic.lib`), which belongs to
+  Microsoft and is governed by the license of the [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2),
+  not by the crate's MIT license. The WebView2 runtime ships with Windows and is not redistributed.
+- The installer is built with [NSIS](https://nsis.sourceforge.io/License) (zlib/libpng license; the
+  LZMA compressor is CPL-1.0 with an installer exception).
+- Crates under MPL-2.0 (cssparser 0.37.0, dtoa-short 0.3.5, option-ext 0.2.0, selectors 0.38.0): used unmodified; their source code
+  is available at the crates.io links in the table.
 
-## PC: crates enlazados en los ejecutables
+## PC: crates linked into the executables
 
-| Crate | Versión | Licencia | Directa |
+| Crate | Version | License | Direct |
 |---|---|---|---|
 | [aho-corasick](https://crates.io/crates/aho-corasick/1.1.5) | 1.1.5 | Unlicense OR MIT |  |
 | [alloc-no-stdlib](https://crates.io/crates/alloc-no-stdlib/3.0.0) | 3.0.0 | BSD-3-Clause |  |
@@ -77,7 +77,7 @@ JUnit (EPL-1.0) se usa solo para las pruebas y no se distribuye en el APK.
 | [foldhash](https://crates.io/crates/foldhash/0.2.0) | 0.2.0 | Zlib |  |
 | [form_urlencoded](https://crates.io/crates/form_urlencoded/1.2.3) | 1.2.3 | MIT OR Apache-2.0 |  |
 | [generic-array](https://crates.io/crates/generic-array/0.14.7) | 0.14.7 | MIT |  |
-| [getrandom](https://crates.io/crates/getrandom/0.2.17) | 0.2.17 | MIT OR Apache-2.0 | sí |
+| [getrandom](https://crates.io/crates/getrandom/0.2.17) | 0.2.17 | MIT OR Apache-2.0 | yes |
 | [getrandom](https://crates.io/crates/getrandom/0.3.4) | 0.3.4 | MIT OR Apache-2.0 |  |
 | [getrandom](https://crates.io/crates/getrandom/0.4.3) | 0.4.3 | MIT OR Apache-2.0 |  |
 | [glob](https://crates.io/crates/glob/0.3.4) | 0.3.4 | MIT OR Apache-2.0 |  |
@@ -85,7 +85,7 @@ JUnit (EPL-1.0) se usa solo para las pruebas y no se distribuye en el APK.
 | [hashbrown](https://crates.io/crates/hashbrown/0.17.2) | 0.17.2 | MIT OR Apache-2.0 |  |
 | [heck](https://crates.io/crates/heck/0.5.0) | 0.5.0 | MIT OR Apache-2.0 |  |
 | [hex](https://crates.io/crates/hex/0.4.3) | 0.4.3 | MIT OR Apache-2.0 |  |
-| [hmac](https://crates.io/crates/hmac/0.12.1) | 0.12.1 | MIT OR Apache-2.0 | sí |
+| [hmac](https://crates.io/crates/hmac/0.12.1) | 0.12.1 | MIT OR Apache-2.0 | yes |
 | [html5ever](https://crates.io/crates/html5ever/0.39.0) | 0.39.0 | MIT OR Apache-2.0 |  |
 | [http](https://crates.io/crates/http/1.5.0) | 1.5.0 | MIT OR Apache-2.0 |  |
 | [icu_collections](https://crates.io/crates/icu_collections/2.4.0) | 2.4.0 | Unicode-3.0 |  |
@@ -152,15 +152,15 @@ JUnit (EPL-1.0) se usa solo para las pruebas y no se distribuye en el APK.
 | [scopeguard](https://crates.io/crates/scopeguard/1.2.0) | 1.2.0 | MIT OR Apache-2.0 |  |
 | [selectors](https://crates.io/crates/selectors/0.38.0) | 0.38.0 | MPL-2.0 |  |
 | [semver](https://crates.io/crates/semver/1.0.28) | 1.0.28 | MIT OR Apache-2.0 |  |
-| [serde](https://crates.io/crates/serde/1.0.229) | 1.0.229 | MIT OR Apache-2.0 | sí |
+| [serde](https://crates.io/crates/serde/1.0.229) | 1.0.229 | MIT OR Apache-2.0 | yes |
 | [serde_core](https://crates.io/crates/serde_core/1.0.229) | 1.0.229 | MIT OR Apache-2.0 |  |
-| [serde_json](https://crates.io/crates/serde_json/1.0.154) | 1.0.154 | MIT OR Apache-2.0 | sí |
+| [serde_json](https://crates.io/crates/serde_json/1.0.154) | 1.0.154 | MIT OR Apache-2.0 | yes |
 | [serde_spanned](https://crates.io/crates/serde_spanned/1.1.3) | 1.1.3 | MIT OR Apache-2.0 |  |
 | [serde_with](https://crates.io/crates/serde_with/3.25.0) | 3.25.0 | MIT OR Apache-2.0 |  |
 | [serde-untagged](https://crates.io/crates/serde-untagged/0.1.9) | 0.1.9 | MIT OR Apache-2.0 |  |
 | [serialize-to-javascript](https://crates.io/crates/serialize-to-javascript/0.1.2) | 0.1.2 | MIT OR Apache-2.0 |  |
 | [servo_arc](https://crates.io/crates/servo_arc/0.4.3) | 0.4.3 | MIT OR Apache-2.0 |  |
-| [sha2](https://crates.io/crates/sha2/0.10.9) | 0.10.9 | MIT OR Apache-2.0 | sí |
+| [sha2](https://crates.io/crates/sha2/0.10.9) | 0.10.9 | MIT OR Apache-2.0 | yes |
 | [siphasher](https://crates.io/crates/siphasher/1.0.4) | 1.0.4 | MIT OR Apache-2.0 |  |
 | [smallvec](https://crates.io/crates/smallvec/1.16.6) | 1.16.6 | MIT OR Apache-2.0 |  |
 | [socket2](https://crates.io/crates/socket2/0.6.5) | 0.6.5 | MIT OR Apache-2.0 |  |
@@ -169,7 +169,7 @@ JUnit (EPL-1.0) se usa solo para las pruebas y no se distribuye en el APK.
 | [string_cache](https://crates.io/crates/string_cache/0.9.0) | 0.9.0 | MIT OR Apache-2.0 |  |
 | [subtle](https://crates.io/crates/subtle/2.6.1) | 2.6.1 | BSD-3-Clause |  |
 | [tao](https://crates.io/crates/tao/0.37.3) | 0.37.3 | Apache-2.0 |  |
-| [tauri](https://crates.io/crates/tauri/2.12.7) | 2.12.7 | Apache-2.0 OR MIT | sí |
+| [tauri](https://crates.io/crates/tauri/2.12.7) | 2.12.7 | Apache-2.0 OR MIT | yes |
 | [tauri-runtime](https://crates.io/crates/tauri-runtime/2.12.4) | 2.12.4 | Apache-2.0 OR MIT |  |
 | [tauri-runtime-wry](https://crates.io/crates/tauri-runtime-wry/2.12.5) | 2.12.5 | Apache-2.0 OR MIT |  |
 | [tauri-utils](https://crates.io/crates/tauri-utils/2.10.4) | 2.10.4 | Apache-2.0 OR MIT |  |
@@ -203,11 +203,11 @@ JUnit (EPL-1.0) se usa solo para las pruebas y no se distribuye en el APK.
 | [webview2-com-sys](https://crates.io/crates/webview2-com-sys/0.39.1) | 0.39.1 | MIT |  |
 | [winapi-util](https://crates.io/crates/winapi-util/0.1.11) | 0.1.11 | Unlicense OR MIT |  |
 | [window-vibrancy](https://crates.io/crates/window-vibrancy/0.8.1) | 0.8.1 | Apache-2.0 OR MIT |  |
-| [windows](https://crates.io/crates/windows/0.61.3) | 0.61.3 | MIT OR Apache-2.0 | sí |
+| [windows](https://crates.io/crates/windows/0.61.3) | 0.61.3 | MIT OR Apache-2.0 | yes |
 | [windows](https://crates.io/crates/windows/0.62.2) | 0.62.2 | MIT OR Apache-2.0 |  |
 | [windows-collections](https://crates.io/crates/windows-collections/0.2.0) | 0.2.0 | MIT OR Apache-2.0 |  |
 | [windows-collections](https://crates.io/crates/windows-collections/0.3.2) | 0.3.2 | MIT OR Apache-2.0 |  |
-| [windows-core](https://crates.io/crates/windows-core/0.61.2) | 0.61.2 | MIT OR Apache-2.0 | sí |
+| [windows-core](https://crates.io/crates/windows-core/0.61.2) | 0.61.2 | MIT OR Apache-2.0 | yes |
 | [windows-core](https://crates.io/crates/windows-core/0.62.2) | 0.62.2 | MIT OR Apache-2.0 |  |
 | [windows-future](https://crates.io/crates/windows-future/0.2.1) | 0.2.1 | MIT OR Apache-2.0 |  |
 | [windows-future](https://crates.io/crates/windows-future/0.3.2) | 0.3.2 | MIT OR Apache-2.0 |  |
@@ -232,11 +232,11 @@ JUnit (EPL-1.0) se usa solo para las pruebas y no se distribuye en el APK.
 | [zerovec](https://crates.io/crates/zerovec/0.11.9) | 0.11.9 | Unicode-3.0 |  |
 | [zmij](https://crates.io/crates/zmij/1.0.23) | 1.0.23 | MIT |  |
 
-## PC: crates usados solo al compilar
+## PC: crates used only at build time
 
-Macros procedurales, scripts de compilación y sus dependencias.
+Procedural macros, build scripts and their dependencies.
 
-| Crate | Versión | Licencia | Directa |
+| Crate | Version | License | Direct |
 |---|---|---|---|
 | [adler2](https://crates.io/crates/adler2/2.0.1) | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |  |
 | [autocfg](https://crates.io/crates/autocfg/1.5.1) | 1.5.1 | Apache-2.0 OR MIT |  |
@@ -286,7 +286,7 @@ Macros procedurales, scripts de compilación y sus dependencias.
 | [syn](https://crates.io/crates/syn/2.0.119) | 2.0.119 | MIT OR Apache-2.0 |  |
 | [syn](https://crates.io/crates/syn/3.0.10) | 3.0.10 | MIT OR Apache-2.0 |  |
 | [synstructure](https://crates.io/crates/synstructure/0.14.0) | 0.14.0 | MIT |  |
-| [tauri-build](https://crates.io/crates/tauri-build/2.7.6) | 2.7.6 | Apache-2.0 OR MIT | sí |
+| [tauri-build](https://crates.io/crates/tauri-build/2.7.6) | 2.7.6 | Apache-2.0 OR MIT | yes |
 | [tauri-codegen](https://crates.io/crates/tauri-codegen/2.7.6) | 2.7.6 | Apache-2.0 OR MIT |  |
 | [tauri-macros](https://crates.io/crates/tauri-macros/2.7.6) | 2.7.6 | Apache-2.0 OR MIT |  |
 | [tauri-winres](https://crates.io/crates/tauri-winres/0.3.7) | 0.3.7 | MIT |  |
@@ -304,19 +304,19 @@ Macros procedurales, scripts de compilación y sus dependencias.
 | [zerovec-derive](https://crates.io/crates/zerovec-derive/0.11.7) | 0.11.7 | Unicode-3.0 |  |
 | [zlib-rs](https://crates.io/crates/zlib-rs/0.6.8) | 0.6.8 | Zlib |  |
 
-## Textos de licencia de los crates enlazados
+## License texts of the linked crates
 
-Copiados de los archivos que trae cada crate; los textos idénticos aparecen una sola vez.
+Copied from the files shipped with each crate; identical texts appear only once.
 
-Estos crates no incluyen archivo de licencia en su paquete; rige el identificador declarado en la tabla
-(los textos estándar de MIT, Apache-2.0, etc. aparecen debajo):
+These crates do not include a license file in their package; the identifier declared in the table applies
+(the standard MIT, Apache-2.0, etc. texts appear below):
 
 - alloc-stdlib 0.3.0 (BSD-3-Clause)
 - selectors 0.38.0 (MPL-2.0)
 - webview2-com 0.39.1 (MIT)
 - webview2-com-sys 0.39.1 (MIT)
 
-### Texto 1
+### Text 1
 
 Usado por: aho-corasick 1.1.5 (COPYING), jiff 0.2.46 (COPYING), jiff 1.0.2 (COPYING), jiff-core 0.1.8 (COPYING), jiff-core 1.0.1 (COPYING), jiff-tzdb 0.1.10 (COPYING), jiff-tzdb 1.0.0 (COPYING), jiff-tzdb-platform 0.1.3 (COPYING), jiff-tzdb-platform 1.0.0 (COPYING), memchr 2.8.3 (COPYING), same-file 1.0.6 (COPYING), walkdir 2.5.1 (COPYING), winapi-util 0.1.11 (COPYING).
 
@@ -326,7 +326,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 ```
 
-### Texto 2
+### Text 2
 
 Usado por: aho-corasick 1.1.5 (LICENSE-MIT), jiff 0.2.46 (LICENSE-MIT), jiff 1.0.2 (LICENSE-MIT), jiff-core 0.1.8 (LICENSE-MIT), jiff-core 1.0.1 (LICENSE-MIT), jiff-tzdb 0.1.10 (LICENSE-MIT), jiff-tzdb 1.0.0 (LICENSE-MIT), jiff-tzdb-platform 0.1.3 (LICENSE-MIT), jiff-tzdb-platform 1.0.0 (LICENSE-MIT), memchr 2.8.3 (LICENSE-MIT), walkdir 2.5.1 (LICENSE-MIT).
 
@@ -354,7 +354,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Texto 3
+### Text 3
 
 Usado por: aho-corasick 1.1.5 (UNLICENSE), jiff 0.2.46 (UNLICENSE), jiff 1.0.2 (UNLICENSE), jiff-core 0.1.8 (UNLICENSE), jiff-core 1.0.1 (UNLICENSE), jiff-tzdb 0.1.10 (UNLICENSE), jiff-tzdb 1.0.0 (UNLICENSE), jiff-tzdb-platform 0.1.3 (UNLICENSE), jiff-tzdb-platform 1.0.0 (UNLICENSE), memchr 2.8.3 (UNLICENSE), same-file 1.0.6 (UNLICENSE), walkdir 2.5.1 (UNLICENSE), winapi-util 0.1.11 (UNLICENSE).
 
@@ -385,7 +385,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-### Texto 4
+### Text 4
 
 Usado por: alloc-no-stdlib 3.0.0 (LICENSE), brotli 9.1.3 (LICENSE.BSD-3-Clause), brotli-decompressor 6.3.2 (LICENSE).
 
@@ -404,7 +404,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Texto 5
+### Text 5
 
 Usado por: anyhow 1.0.104 (LICENSE-APACHE), dtoa 1.0.11 (LICENSE-APACHE), dyn-clone 1.0.20 (LICENSE-APACHE), erased-serde 0.4.11 (LICENSE-APACHE), itoa 1.0.19 (LICENSE-APACHE), libc 0.2.191 (LICENSE-APACHE), num-conv 0.2.2 (LICENSE-Apache), pin-project-lite 0.2.18 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE), quote 1.0.47 (LICENSE-APACHE), raw-window-handle 0.6.2 (LICENSE-APACHE.md), ref-cast 1.0.27 (LICENSE-APACHE), rustc-hash 2.1.3 (LICENSE-APACHE), semver 1.0.28 (LICENSE-APACHE), serde 1.0.229 (LICENSE-APACHE), serde_core 1.0.229 (LICENSE-APACHE), serde_json 1.0.154 (LICENSE-APACHE), serde-untagged 0.1.9 (LICENSE-APACHE), tauri 2.12.7 (LICENSE-APACHE-2.0), tauri-runtime 2.12.4 (LICENSE-APACHE-2.0), tauri-runtime-wry 2.12.5 (LICENSE-APACHE-2.0), tauri-utils 2.10.4 (LICENSE-APACHE-2.0), thiserror 2.0.21 (LICENSE-APACHE), time 0.3.55 (LICENSE-Apache), time-core 0.1.9 (LICENSE-Apache), typeid 1.0.3 (LICENSE-APACHE), unicode-ident 1.0.27 (LICENSE-APACHE).
 
@@ -587,7 +587,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
-### Texto 6
+### Text 6
 
 Usado por: anyhow 1.0.104 (LICENSE-MIT), camino 1.2.6 (LICENSE-MIT), cargo_metadata 0.19.2 (LICENSE-MIT), cargo-platform 0.1.9 (LICENSE-MIT), ctor 1.0.14 (LICENSE-MIT), dtoa 1.0.11 (LICENSE-MIT), dyn-clone 1.0.20 (LICENSE-MIT), erased-serde 0.4.11 (LICENSE-MIT), itoa 1.0.19 (LICENSE-MIT), once_cell 1.21.4 (LICENSE-MIT), pin-project-lite 0.2.18 (LICENSE-MIT), proc-macro2 1.0.107 (LICENSE-MIT), quote 1.0.47 (LICENSE-MIT), ref-cast 1.0.27 (LICENSE-MIT), rustc-hash 2.1.3 (LICENSE-MIT), semver 1.0.28 (LICENSE-MIT), serde 1.0.229 (LICENSE-MIT), serde_core 1.0.229 (LICENSE-MIT), serde_json 1.0.154 (LICENSE-MIT), serde-untagged 0.1.9 (LICENSE-MIT), servo_arc 0.4.3 (LICENSE-MIT), siphasher 1.0.4 (LICENSE-MIT), thiserror 2.0.21 (LICENSE-MIT), tinyvec 1.13.3 (LICENSE-MIT.md), typeid 1.0.3 (LICENSE-MIT), unicode-ident 1.0.27 (LICENSE-MIT), winnow 1.0.5 (LICENSE-MIT), zmij 1.0.23 (LICENSE-MIT).
 
@@ -617,7 +617,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 7
+### Text 7
 
 Usado por: base64 0.23.1 (LICENSE-APACHE), bit-set 0.8.0 (LICENSE-APACHE), bit-vec 0.8.0 (LICENSE-APACHE), bitflags 2.13.2 (LICENSE-APACHE), block-buffer 0.10.4 (LICENSE-APACHE), bs58 0.5.1 (LICENSE-APACHE), camino 1.2.6 (LICENSE-APACHE), cfg-if 1.0.5 (LICENSE-APACHE), cpufeatures 0.2.17 (LICENSE-APACHE), crossbeam-channel 0.5.17 (LICENSE-APACHE), crossbeam-utils 0.8.23 (LICENSE-APACHE), crypto-common 0.1.7 (LICENSE-APACHE), digest 0.10.7 (LICENSE-APACHE), equivalent 1.0.3 (LICENSE-APACHE), fnv 1.0.7 (LICENSE-APACHE), form_urlencoded 1.2.3 (LICENSE-APACHE), glob 0.3.4 (LICENSE-APACHE), hashbrown 0.12.3 (LICENSE-APACHE), hashbrown 0.17.2 (LICENSE-APACHE), heck 0.5.0 (LICENSE-APACHE), hmac 0.12.1 (LICENSE-APACHE), html5ever 0.39.0 (LICENSE-APACHE), idna 1.1.0 (LICENSE-APACHE), idna_adapter 1.2.2 (LICENSE-APACHE), indexmap 1.9.3 (LICENSE-APACHE), indexmap 2.14.2 (LICENSE-APACHE), keyboard-types 0.8.3 (LICENSE-APACHE), lock_api 0.4.14 (LICENSE-APACHE), log 0.4.35 (LICENSE-APACHE), markup5ever 0.39.0 (LICENSE-APACHE), mime 0.3.18 (LICENSE-APACHE), muda 0.20.0 (LICENSE-APACHE), num-traits 0.2.19 (LICENSE-APACHE), once_cell 1.21.4 (LICENSE-APACHE), parking_lot 0.12.5 (LICENSE-APACHE), parking_lot_core 0.9.12 (LICENSE-APACHE), percent-encoding 2.3.2 (LICENSE-APACHE), regex 1.13.2 (LICENSE-APACHE), regex-automata 0.4.19 (LICENSE-APACHE), regex-syntax 0.8.12 (LICENSE-APACHE), scopeguard 1.2.0 (LICENSE-APACHE), serde_with 3.25.0 (LICENSE-APACHE), serialize-to-javascript 0.1.2 (LICENSE-APACHE), servo_arc 0.4.3 (LICENSE-APACHE), sha2 0.10.9 (LICENSE-APACHE), siphasher 1.0.4 (LICENSE-APACHE), smallvec 1.16.6 (LICENSE-APACHE), socket2 0.6.5 (LICENSE-APACHE), stable_deref_trait 1.2.1 (LICENSE-APACHE), string_cache 0.9.0 (LICENSE-APACHE), tendril 0.5.1 (LICENSE-APACHE), tinyvec 1.13.3 (LICENSE-APACHE.md), tray-icon 0.25.1 (LICENSE-APACHE), unicode-segmentation 1.13.3 (LICENSE-APACHE), url 2.5.9 (LICENSE-APACHE), utf_types 1.0.0 (LICENSE-APACHE), utf8_iter 1.1.0 (LICENSE-APACHE), uuid 1.29.3 (LICENSE-APACHE), web_atoms 0.2.6 (LICENSE-APACHE), window-vibrancy 0.8.1 (LICENSE-APACHE), wry 0.57.3 (LICENSE-APACHE).
 
@@ -825,7 +825,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Texto 8
+### Text 8
 
 Usado por: base64 0.23.1 (LICENSE-MIT).
 
@@ -853,7 +853,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Texto 9
+### Text 9
 
 Usado por: bit-set 0.8.0 (LICENSE-MIT), bit-vec 0.8.0 (LICENSE-MIT).
 
@@ -885,7 +885,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 10
+### Text 10
 
 Usado por: bitflags 2.13.2 (LICENSE-MIT), glob 0.3.4 (LICENSE-MIT), log 0.4.35 (LICENSE-MIT), num-traits 0.2.19 (LICENSE-MIT), regex 1.13.2 (LICENSE-MIT), regex-automata 0.4.19 (LICENSE-MIT), regex-syntax 0.8.12 (LICENSE-MIT).
 
@@ -917,7 +917,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 11
+### Text 11
 
 Usado por: block-buffer 0.10.4 (LICENSE-MIT).
 
@@ -949,7 +949,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 12
+### Text 12
 
 Usado por: brotli 9.1.3 (LICENSE.MIT).
 
@@ -975,7 +975,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Texto 13
+### Text 13
 
 Usado por: bs58 0.5.1 (LICENSE-MIT).
 
@@ -1002,7 +1002,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 14
+### Text 14
 
 Usado por: bytes 1.12.2 (LICENSE).
 
@@ -1034,7 +1034,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 15
+### Text 15
 
 Usado por: cargo-platform 0.1.9 (LICENSE-APACHE).
 
@@ -1242,7 +1242,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Texto 16
+### Text 16
 
 Usado por: cfb 0.14.0 (LICENSE).
 
@@ -1270,7 +1270,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 17
+### Text 17
 
 Usado por: cfg-if 1.0.5 (LICENSE-MIT), socket2 0.6.5 (LICENSE-MIT).
 
@@ -1302,7 +1302,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 18
+### Text 18
 
 Usado por: chrono 0.4.45 (LICENSE.txt).
 
@@ -1548,7 +1548,7 @@ limitations under the License.
 ~~~~
 ```
 
-### Texto 19
+### Text 19
 
 Usado por: cookie 0.18.2 (LICENSE-APACHE).
 
@@ -1757,7 +1757,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Texto 20
+### Text 20
 
 Usado por: cookie 0.18.2 (LICENSE-MIT).
 
@@ -1790,7 +1790,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 21
+### Text 21
 
 Usado por: cpufeatures 0.2.17 (LICENSE-MIT).
 
@@ -1822,7 +1822,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 22
+### Text 22
 
 Usado por: crossbeam-channel 0.5.17 (LICENSE-MIT), crossbeam-utils 0.8.23 (LICENSE-MIT).
 
@@ -1856,7 +1856,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 23
+### Text 23
 
 Usado por: crossbeam-channel 0.5.17 (LICENSE-THIRD-PARTY).
 
@@ -2456,7 +2456,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Texto 24
+### Text 24
 
 Usado por: crypto-common 0.1.7 (LICENSE-MIT).
 
@@ -2488,7 +2488,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 25
+### Text 25
 
 Usado por: cssparser 0.37.0 (LICENSE), dtoa-short 0.3.5 (LICENSE).
 
@@ -2868,7 +2868,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### Texto 26
+### Text 26
 
 Usado por: ctor 1.0.14 (LICENSE-APACHE), dpi 0.1.2 (LICENSE), hex 0.4.3 (LICENSE-APACHE), json-patch 4.2.0 (LICENSE-APACHE), tao 0.37.3 (LICENSE).
 
@@ -3076,7 +3076,7 @@ Apache License
    limitations under the License.
 ```
 
-### Texto 27
+### Text 27
 
 Usado por: deranged 0.5.9 (LICENSE-Apache).
 
@@ -3284,7 +3284,7 @@ Apache License
    limitations under the License.
 ```
 
-### Texto 28
+### Text 28
 
 Usado por: deranged 0.5.9 (LICENSE-MIT).
 
@@ -3310,7 +3310,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 29
+### Text 29
 
 Usado por: derive_more 2.1.1 (LICENSE).
 
@@ -3338,7 +3338,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 30
+### Text 30
 
 Usado por: digest 0.10.7 (LICENSE-MIT), hmac 0.12.1 (LICENSE-MIT).
 
@@ -3370,7 +3370,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 31
+### Text 31
 
 Usado por: dirs 7.0.0 (LICENSE-APACHE), dirs-sys 0.5.0 (LICENSE-APACHE).
 
@@ -3551,7 +3551,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
    of your accepting any such warranty or additional liability.
 ```
 
-### Texto 32
+### Text 32
 
 Usado por: dirs 7.0.0 (LICENSE-MIT), dirs-sys 0.5.0 (LICENSE-MIT).
 
@@ -3577,7 +3577,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 33
+### Text 33
 
 Usado por: dom_query 0.28.0 (LICENSE).
 
@@ -3611,7 +3611,7 @@ derived from the "nipper" project (https://github.com/importcjj/nipper),
 developed by Chen Jiaju, licensed under the MIT License and the Apache License 2.0 (dual licensed).
 ```
 
-### Texto 34
+### Text 34
 
 Usado por: dpi 0.1.2 (LICENSE-LIBM-MIT).
 
@@ -3669,7 +3669,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ```
 
-### Texto 35
+### Text 35
 
 Usado por: dunce 1.0.5 (LICENSE).
 
@@ -3797,7 +3797,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ```
 
-### Texto 36
+### Text 36
 
 Usado por: equivalent 1.0.3 (LICENSE-MIT).
 
@@ -3829,7 +3829,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 37
+### Text 37
 
 Usado por: fnv 1.0.7 (LICENSE-MIT).
 
@@ -3861,7 +3861,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 38
+### Text 38
 
 Usado por: foldhash 0.2.0 (LICENSE).
 
@@ -3887,7 +3887,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Texto 39
+### Text 39
 
 Usado por: form_urlencoded 1.2.3 (LICENSE-MIT).
 
@@ -3919,7 +3919,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 40
+### Text 40
 
 Usado por: generic-array 0.14.7 (LICENSE).
 
@@ -3947,7 +3947,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 41
+### Text 41
 
 Usado por: getrandom 0.2.17 (LICENSE-APACHE), getrandom 0.3.4 (LICENSE-APACHE), getrandom 0.4.3 (LICENSE-APACHE).
 
@@ -4155,7 +4155,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Texto 42
+### Text 42
 
 Usado por: getrandom 0.2.17 (LICENSE-MIT).
 
@@ -4188,7 +4188,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 43
+### Text 43
 
 Usado por: getrandom 0.3.4 (LICENSE-MIT).
 
@@ -4221,7 +4221,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 44
+### Text 44
 
 Usado por: getrandom 0.4.3 (LICENSE-MIT).
 
@@ -4254,7 +4254,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 45
+### Text 45
 
 Usado por: hashbrown 0.12.3 (LICENSE-MIT), hashbrown 0.17.2 (LICENSE-MIT).
 
@@ -4286,7 +4286,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 46
+### Text 46
 
 Usado por: heck 0.5.0 (LICENSE-MIT), unicode-segmentation 1.13.3 (LICENSE-MIT).
 
@@ -4318,7 +4318,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 47
+### Text 47
 
 Usado por: hex 0.4.3 (LICENSE-MIT).
 
@@ -4345,7 +4345,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 48
+### Text 48
 
 Usado por: html5ever 0.39.0 (LICENSE-MIT), markup5ever 0.39.0 (LICENSE-MIT), web_atoms 0.2.6 (LICENSE-MIT).
 
@@ -4377,7 +4377,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 49
+### Text 49
 
 Usado por: http 1.5.0 (LICENSE-APACHE).
 
@@ -4585,7 +4585,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Texto 50
+### Text 50
 
 Usado por: http 1.5.0 (LICENSE-MIT).
 
@@ -4617,7 +4617,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 51
+### Text 51
 
 Usado por: icu_collections 2.4.0 (LICENSE), icu_locale_core 2.4.0 (LICENSE), icu_normalizer 2.4.0 (LICENSE), icu_normalizer_data 2.4.0 (LICENSE), icu_properties 2.4.0 (LICENSE), icu_properties_data 2.4.0 (LICENSE), icu_provider 2.4.0 (LICENSE), litemap 0.8.3 (LICENSE), potential_utf 0.1.6 (LICENSE), tinystr 0.8.5 (LICENSE), writeable 0.6.4 (LICENSE), yoke 0.8.4 (LICENSE), zerofrom 0.1.8 (LICENSE), zerotrie 0.2.5 (LICENSE), zerovec 0.11.9 (LICENSE).
 
@@ -4670,7 +4670,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### Texto 52
+### Text 52
 
 Usado por: idna 1.1.0 (LICENSE-MIT), percent-encoding 2.3.2 (LICENSE-MIT), url 2.5.9 (LICENSE-MIT).
 
@@ -4702,7 +4702,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 53
+### Text 53
 
 Usado por: idna_adapter 1.2.2 (LICENSE-MIT).
 
@@ -4734,7 +4734,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 54
+### Text 54
 
 Usado por: indexmap 1.9.3 (LICENSE-MIT), indexmap 2.14.2 (LICENSE-MIT).
 
@@ -4766,7 +4766,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 55
+### Text 55
 
 Usado por: infer 0.22.0 (LICENSE).
 
@@ -4794,7 +4794,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 56
+### Text 56
 
 Usado por: json-patch 4.2.0 (LICENSE-MIT).
 
@@ -4822,7 +4822,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 57
+### Text 57
 
 Usado por: jsonptr 0.7.1 (LICENSE-APACHE).
 
@@ -5030,7 +5030,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Texto 58
+### Text 58
 
 Usado por: jsonptr 0.7.1 (LICENSE-MIT).
 
@@ -5058,7 +5058,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 59
+### Text 59
 
 Usado por: keyboard-types 0.8.3 (LICENSE-MIT).
 
@@ -5084,7 +5084,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Texto 60
+### Text 60
 
 Usado por: libc 0.2.191 (LICENSE-MIT).
 
@@ -5116,7 +5116,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 61
+### Text 61
 
 Usado por: lock_api 0.4.14 (LICENSE-MIT), parking_lot 0.12.5 (LICENSE-MIT), parking_lot_core 0.9.12 (LICENSE-MIT).
 
@@ -5148,7 +5148,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 62
+### Text 62
 
 Usado por: mime 0.3.18 (LICENSE-MIT).
 
@@ -5174,7 +5174,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Texto 63
+### Text 63
 
 Usado por: mio 1.2.5 (LICENSE).
 
@@ -5200,7 +5200,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Texto 64
+### Text 64
 
 Usado por: muda 0.20.0 (LICENSE-MIT), tray-icon 0.25.1 (LICENSE-MIT).
 
@@ -5228,7 +5228,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 65
+### Text 65
 
 Usado por: muda 0.20.0 (LICENSE.spdx).
 
@@ -5254,7 +5254,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/muda.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### Texto 66
+### Text 66
 
 Usado por: new_debug_unreachable 1.0.6 (LICENSE-MIT).
 
@@ -5286,7 +5286,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 67
+### Text 67
 
 Usado por: num-conv 0.2.2 (LICENSE-MIT).
 
@@ -5312,7 +5312,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 68
+### Text 68
 
 Usado por: option-ext 0.2.0 (LICENSE.txt).
 
@@ -5692,7 +5692,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### Texto 69
+### Text 69
 
 Usado por: phf 0.13.1 (LICENSE), phf_shared 0.13.1 (LICENSE).
 
@@ -5719,7 +5719,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 70
+### Text 70
 
 Usado por: plist 1.10.4 (LICENCE).
 
@@ -5745,7 +5745,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 71
+### Text 71
 
 Usado por: powerfmt 0.2.1 (LICENSE-Apache).
 
@@ -5953,7 +5953,7 @@ Apache License
    limitations under the License.
 ```
 
-### Texto 72
+### Text 72
 
 Usado por: powerfmt 0.2.1 (LICENSE-MIT).
 
@@ -5979,7 +5979,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 73
+### Text 73
 
 Usado por: precomputed-hash 0.1.1 (LICENSE).
 
@@ -6007,7 +6007,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 74
+### Text 74
 
 Usado por: quick-xml 0.42.0 (LICENSE-MIT.md).
 
@@ -6037,7 +6037,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Texto 75
+### Text 75
 
 Usado por: raw-window-handle 0.6.2 (LICENSE-MIT.md).
 
@@ -6065,7 +6065,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 76
+### Text 76
 
 Usado por: raw-window-handle 0.6.2 (LICENSE-ZLIB.md).
 
@@ -6083,7 +6083,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Texto 77
+### Text 77
 
 Usado por: same-file 1.0.6 (LICENSE-MIT), winapi-util 0.1.11 (LICENSE-MIT).
 
@@ -6111,7 +6111,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Texto 78
+### Text 78
 
 Usado por: schemars 0.8.22 (LICENSE), schemars 0.9.0 (LICENSE), schemars 1.2.3 (LICENSE).
 
@@ -6139,7 +6139,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 79
+### Text 79
 
 Usado por: scopeguard 1.2.0 (LICENSE-MIT).
 
@@ -6171,7 +6171,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 80
+### Text 80
 
 Usado por: serde_spanned 1.1.3 (LICENSE-APACHE), toml 1.2.2+spec-1.1.0 (LICENSE-APACHE), toml_datetime 1.1.3+spec-1.1.0 (LICENSE-APACHE), toml_parser 1.1.6+spec-1.1.0 (LICENSE-APACHE), toml_writer 1.2.0+spec-1.1.0 (LICENSE-APACHE).
 
@@ -6379,7 +6379,7 @@ Apache License
    limitations under the License.
 ```
 
-### Texto 81
+### Text 81
 
 Usado por: serde_spanned 1.1.3 (LICENSE-MIT), toml 1.2.2+spec-1.1.0 (LICENSE-MIT), toml_datetime 1.1.3+spec-1.1.0 (LICENSE-MIT), toml_parser 1.1.6+spec-1.1.0 (LICENSE-MIT), toml_writer 1.2.0+spec-1.1.0 (LICENSE-MIT).
 
@@ -6405,7 +6405,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 82
+### Text 82
 
 Usado por: serde_with 3.25.0 (LICENSE-MIT).
 
@@ -6437,7 +6437,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 83
+### Text 83
 
 Usado por: serialize-to-javascript 0.1.2 (LICENSE-MIT).
 
@@ -6465,7 +6465,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 84
+### Text 84
 
 Usado por: sha2 0.10.9 (LICENSE-MIT).
 
@@ -6499,7 +6499,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 85
+### Text 85
 
 Usado por: siphasher 1.0.4 (COPYING).
 
@@ -6513,7 +6513,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ```
 
-### Texto 86
+### Text 86
 
 Usado por: smallvec 1.16.6 (LICENSE-MIT).
 
@@ -6545,7 +6545,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 87
+### Text 87
 
 Usado por: softbuffer 0.4.8 (LICENSE-APACHE).
 
@@ -6753,7 +6753,7 @@ Apache License
    limitations under the License.
 ```
 
-### Texto 88
+### Text 88
 
 Usado por: softbuffer 0.4.8 (LICENSE-MIT).
 
@@ -6779,7 +6779,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 89
+### Text 89
 
 Usado por: stable_deref_trait 1.2.1 (LICENSE-MIT).
 
@@ -6811,7 +6811,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 90
+### Text 90
 
 Usado por: string_cache 0.9.0 (LICENSE-MIT).
 
@@ -6843,7 +6843,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 91
+### Text 91
 
 Usado por: subtle 2.6.1 (LICENSE).
 
@@ -6879,7 +6879,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Texto 92
+### Text 92
 
 Usado por: tao 0.37.3 (LICENSE.spdx).
 
@@ -6904,7 +6904,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### Texto 93
+### Text 93
 
 Usado por: tauri 2.12.7 (LICENSE-MIT), tauri-runtime 2.12.4 (LICENSE-MIT), tauri-runtime-wry 2.12.5 (LICENSE-MIT), tauri-utils 2.10.4 (LICENSE-MIT).
 
@@ -6932,7 +6932,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 94
+### Text 94
 
 Usado por: tendril 0.5.1 (LICENSE-MIT).
 
@@ -6964,7 +6964,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 95
+### Text 95
 
 Usado por: time 0.3.55 (LICENSE-MIT), time-core 0.1.9 (LICENSE-MIT).
 
@@ -6990,7 +6990,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 96
+### Text 96
 
 Usado por: tinyvec 1.13.3 (LICENSE-ZLIB.md).
 
@@ -7008,7 +7008,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Texto 97
+### Text 97
 
 Usado por: tokio 1.54.1 (LICENSE).
 
@@ -7036,7 +7036,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 98
+### Text 98
 
 Usado por: tracing 0.1.44 (LICENSE), tracing-core 0.1.36 (LICENSE).
 
@@ -7068,7 +7068,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 99
+### Text 99
 
 Usado por: tray-icon 0.25.1 (LICENSE.spdx).
 
@@ -7094,7 +7094,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### Texto 100
+### Text 100
 
 Usado por: typenum 1.20.1 (LICENSE).
 
@@ -7102,7 +7102,7 @@ Usado por: typenum 1.20.1 (LICENSE).
 MIT OR Apache-2.0
 ```
 
-### Texto 101
+### Text 101
 
 Usado por: typenum 1.20.1 (LICENSE-APACHE).
 
@@ -7310,7 +7310,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Texto 102
+### Text 102
 
 Usado por: typenum 1.20.1 (LICENSE-MIT).
 
@@ -7338,7 +7338,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 103
+### Text 103
 
 Usado por: unicode-ident 1.0.27 (LICENSE-UNICODE).
 
@@ -7384,7 +7384,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### Texto 104
+### Text 104
 
 Usado por: unicode-segmentation 1.13.3 (COPYRIGHT).
 
@@ -7398,7 +7398,7 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 ```
 
-### Texto 105
+### Text 105
 
 Usado por: urlpattern 0.6.0 (LICENSE).
 
@@ -7426,7 +7426,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 106
+### Text 106
 
 Usado por: utf_types 1.0.0 (COPYRIGHT).
 
@@ -7453,7 +7453,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ```
 
-### Texto 107
+### Text 107
 
 Usado por: utf_types 1.0.0 (LICENSE-MIT), utf8_iter 1.1.0 (LICENSE-MIT).
 
@@ -7485,7 +7485,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 108
+### Text 108
 
 Usado por: utf8_iter 1.1.0 (COPYRIGHT).
 
@@ -7534,7 +7534,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ```
 
-### Texto 109
+### Text 109
 
 Usado por: uuid 1.29.3 (LICENSE-MIT).
 
@@ -7567,7 +7567,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Texto 110
+### Text 110
 
 Usado por: web-time 1.1.0 (LICENSE-APACHE).
 
@@ -7775,7 +7775,7 @@ Apache License
    limitations under the License.
 ```
 
-### Texto 111
+### Text 111
 
 Usado por: web-time 1.1.0 (LICENSE-MIT).
 
@@ -7803,7 +7803,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 112
+### Text 112
 
 Usado por: window-vibrancy 0.8.1 (LICENSE-MIT).
 
@@ -7831,7 +7831,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 113
+### Text 113
 
 Usado por: window-vibrancy 0.8.1 (LICENSE.spdx).
 
@@ -7857,7 +7857,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### Texto 114
+### Text 114
 
 Usado por: windows 0.61.3 (license-apache-2.0), windows 0.62.2 (license-apache-2.0), windows-collections 0.2.0 (license-apache-2.0), windows-collections 0.3.2 (license-apache-2.0), windows-core 0.61.2 (license-apache-2.0), windows-core 0.62.2 (license-apache-2.0), windows-future 0.2.1 (license-apache-2.0), windows-future 0.3.2 (license-apache-2.0), windows-link 0.1.3 (license-apache-2.0), windows-link 0.2.1 (license-apache-2.0), windows-numerics 0.2.0 (license-apache-2.0), windows-numerics 0.3.1 (license-apache-2.0), windows-result 0.3.4 (license-apache-2.0), windows-result 0.4.1 (license-apache-2.0), windows-strings 0.4.2 (license-apache-2.0), windows-strings 0.5.1 (license-apache-2.0), windows-sys 0.61.2 (license-apache-2.0), windows-threading 0.1.0 (license-apache-2.0), windows-threading 0.2.1 (license-apache-2.0), windows-version 0.1.7 (license-apache-2.0).
 
@@ -8065,7 +8065,7 @@ Apache License
    limitations under the License.
 ```
 
-### Texto 115
+### Text 115
 
 Usado por: windows 0.61.3 (license-mit), windows 0.62.2 (license-mit), windows-collections 0.2.0 (license-mit), windows-collections 0.3.2 (license-mit), windows-core 0.61.2 (license-mit), windows-core 0.62.2 (license-mit), windows-future 0.2.1 (license-mit), windows-future 0.3.2 (license-mit), windows-link 0.1.3 (license-mit), windows-link 0.2.1 (license-mit), windows-numerics 0.2.0 (license-mit), windows-numerics 0.3.1 (license-mit), windows-result 0.3.4 (license-mit), windows-result 0.4.1 (license-mit), windows-strings 0.4.2 (license-mit), windows-strings 0.5.1 (license-mit), windows-sys 0.61.2 (license-mit), windows-threading 0.1.0 (license-mit), windows-threading 0.2.1 (license-mit), windows-version 0.1.7 (license-mit).
 
@@ -8093,7 +8093,7 @@ MIT License
     SOFTWARE
 ```
 
-### Texto 116
+### Text 116
 
 Usado por: wry 0.57.3 (LICENSE-MIT).
 
@@ -8121,7 +8121,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Texto 117
+### Text 117
 
 Usado por: wry 0.57.3 (LICENSE.spdx).
 

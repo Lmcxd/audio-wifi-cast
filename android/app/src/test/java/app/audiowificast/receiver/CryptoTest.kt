@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Verifica EXACTAMENTE los vectores de prueba de docs/protocol-v1.md. */
+/** Verifies EXACTLY the test vectors of docs/protocol-v1.md. */
 class CryptoTest {
     private val code = "123456"
     private val pcId = "pc-test"
@@ -46,17 +46,17 @@ class CryptoTest {
         val mine = { listOf(aliveIp) }
         assertEquals(Crypto.hex(Crypto.aliveMac(key, aliveN, aliveIp)),
             Crypto.hex(Crypto.aliveReply(key, pcId, pcId, aliveIp, aliveN, req, mine)!!))
-        // sin emparejar, otra PC, pedido sin firma valida, n mal formado
+        // not paired, another PC, request without a valid signature, malformed n
         assertNull(Crypto.aliveReply(null, "", pcId, aliveIp, aliveN, req, mine))
-        assertNull(Crypto.aliveReply(key, "otra-pc", pcId, aliveIp, aliveN, req, mine))
+        assertNull(Crypto.aliveReply(key, "other-pc", pcId, aliveIp, aliveN, req, mine))
         assertNull(Crypto.aliveReply(key, pcId, pcId, aliveIp, aliveN, ByteArray(32), mine))
         assertNull(Crypto.aliveReply(key, pcId, pcId, aliveIp, null, req, mine))
         assertNull(Crypto.aliveReply(key, pcId, pcId, aliveIp, ByteArray(8), req, mine))
-        // desafio reenviado por un intermediario: la IP no es nuestra
+        // challenge relayed by a middleman: the IP is not ours
         val other = "192.0.2.66"
         val relayed = Crypto.aliveRequestMac(key, pcId, aliveN, other)
         assertNull(Crypto.aliveReply(key, pcId, pcId, other, aliveN, relayed, mine))
-        // y si cambia la IP para que sea la nuestra, la firma del pedido ya no vale
+        // and if the IP is changed to ours, the request's signature is no longer valid
         assertNull(Crypto.aliveReply(key, pcId, pcId, aliveIp, aliveN, relayed, mine))
     }
 
